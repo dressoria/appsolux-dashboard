@@ -14,6 +14,20 @@ import {
   parseTaxRate,
 } from "./sales-import-parsers";
 import { IMPORT_COLUMNS, type ImportColumnKey } from "./sales-import-template";
+import { createSale, type CreateSaleInput } from "./lightweight-pos";
+
+// ── Constants ───────────────────────────────────────────────────────────────
+
+export const MAX_IMPORT_ROWS = 5000;
+export const MAX_FILE_SIZE_MB = 10;
+
+export type ImportMode = "HISTORICAL" | "MIGRATION" | "NEW_SALE";
+
+export type ConfirmImportOptions = {
+  importMode?: ImportMode;
+  createMissingCustomers?: boolean;
+  warehouseId?: string;
+};
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -65,22 +79,6 @@ type ParsedRow = {
   descuento: number | null;
   observacionProducto: string | null;
   observacionFactura: string | null;
-};
-
-type GroupedDocument = {
-  serie: string;
-  documentType: string;
-  accessKey: string | null;
-  fechaAutorizacion: Date | null;
-  fechaEmision: Date;
-  subtotal: number;
-  iva: number;
-  total: number;
-  tipoId: string;
-  identificacion: string;
-  nombreCliente: string;
-  observacionFactura: string | null;
-  rows: ParsedRow[];
 };
 
 // ── File Reading ─────────────────────────────────────────────────────────────
@@ -468,18 +466,26 @@ export async function buildImportPreview(
 
 // ── Import Execution ─────────────────────────────────────────────────────────
 
+export type ConfirmImportResult = {
+  imported: number;
+  skipped: number;
+  errors: Array<{ serie: string; message: string }>;
+  totalAmount: number;
+};
+
 export async function confirmImportV2(
   tenantId: string,
   userId: string,
   batchId: string,
   rows: ImportRawRow[],
-): Promise<{
-  imported: number;
-  skipped: number;
-  errors: string[];
-  totalAmount: number;
-}> {
+  options: ConfirmImportOptions = {},
+): Promise<ConfirmImportResult> {
   const prisma = getPrismaClient();
+  const importMode = options.importMode ?? "HISTORICAL";
+
+  if (rows.length > MAX_IMPORT_ROWS) {
+    throw new Error(`El archivo excede el límite de ${MAX_IMPORT_ROWS} filas.`);
+  }
 
   // Parse and group
   const parsed = rows.map((row, i) => parseRow(row, i + 2));
@@ -531,9 +537,51 @@ export async function confirmImportV2(
     }
   }
 
+  // Auto-create missing customers if requested
+  if (options.createMissingCustomers) {
+    const missingCustomerEntries = parsed
+      .filter((p) => p.parsed.identificacion && !customerByIdentification.has(p.parsed.identificacion))
+      .map((p) => ({
+        identification: p.parsed.identificacion,
+        name: p.parsed.nombreCliente,
+        idType: p.parsed.tipoId,
+      }));
+
+    const uniqueMissing = new Map<string, typeof missingCustomerEntries[0]>();
+    for (const entry of missingCustomerEntries) {
+      if (!uniqueMissing.has(entry.identification)) {
+        uniqueMissing.set(entry.identification, entry);
+      }
+    }
+
+    for (const [identification, entry] of uniqueMissing) {
+      try {
+        const created = await prisma.lightweightCustomer.create({
+          data: {
+            tenantId,
+            name: entry.name,
+            identification,
+            identificationType: entry.idType as "RUC" | "CEDULA" | "PASSPORT" | "FOREIGN_ID" | undefined,
+          },
+          select: { id: true },
+        });
+        customerByIdentification.set(identification, created.id);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "";
+        if (msg.includes("Unique constraint")) {
+          const existing = await prisma.lightweightCustomer.findFirst({
+            where: { tenantId, identification },
+            select: { id: true },
+          });
+          if (existing) customerByIdentification.set(identification, existing.id);
+        }
+      }
+    }
+  }
+
   let imported = 0;
   let skipped = 0;
-  const errors: string[] = [];
+  const errors: Array<{ serie: string; message: string }> = [];
   let totalAmount = 0;
 
   for (const [serie, group] of groups) {
@@ -541,11 +589,14 @@ export async function confirmImportV2(
 
     // Skip docs with errors
     if (group.some((e) => e.errors.length > 0)) {
+      const rowErrors = group.flatMap((e) => e.errors);
+      errors.push({ serie, message: rowErrors.join("; ") });
       continue;
     }
 
     // Skip if missing required header fields
     if (!ref.fechaEmision || ref.subtotal === null || ref.iva === null || ref.total === null) {
+      errors.push({ serie, message: "Campos de cabecera requeridos faltantes." });
       continue;
     }
 
@@ -577,7 +628,6 @@ export async function confirmImportV2(
         if (sriDoc) { skipped++; continue; }
       }
 
-      // Also check legacy imports
       const legacyExists = await prisma.lightweightSale.findFirst({
         where: { tenantId, origin: "IMPORT", externalReference: serie },
         select: { id: true },
@@ -617,6 +667,94 @@ export async function confirmImportV2(
       };
     });
 
+    // ── NEW_SALE: create a real LightweightSale via createSale() ────────
+    if (importMode === "NEW_SALE") {
+      const unmatchedItems = itemRows.filter((e) => {
+        const code = e.parsed.codigoProducto;
+        return code && !productByCode.has(code);
+      });
+      if (unmatchedItems.length > 0) {
+        const codes = unmatchedItems.map((e) => e.parsed.codigoProducto).join(", ");
+        errors.push({ serie, message: `Productos sin coincidencia en el catálogo: ${codes}. Todas las líneas requieren un producto vinculado en modo venta nueva.` });
+        continue;
+      }
+
+      if (itemRows.length === 0) {
+        errors.push({ serie, message: "El documento no tiene líneas de producto. Se requiere al menos un ítem para crear una venta." });
+        continue;
+      }
+
+      if (!customerId) {
+        errors.push({ serie, message: `Cliente con identificación "${ref.identificacion}" no encontrado. Active la opción de crear clientes faltantes o registre el cliente antes de importar.` });
+        continue;
+      }
+
+      try {
+        const saleItems: CreateSaleInput["items"] = itemRows.map((e) => {
+          const r = e.parsed;
+          const productId = productByCode.get(r.codigoProducto!)!;
+          return {
+            productId,
+            quantity: Math.round(r.cantidad ?? 0),
+            unitPrice: r.precioUnitario ?? undefined,
+            discountAmount: r.descuento ?? undefined,
+          };
+        });
+
+        const saleInput: CreateSaleInput = {
+          tenantId,
+          createdByUserId: userId,
+          customerId,
+          warehouseId: options.warehouseId,
+          paymentMethod: "cash",
+          paidAmount: ref.total,
+          requestKey: `import-${batchId}-${serie}`,
+          notes: ref.observacionFactura ?? undefined,
+          items: saleItems,
+        };
+
+        const sale = await createSale(saleInput);
+
+        await prisma.externalSalesDocument.create({
+          data: {
+            tenantId,
+            source: "MANUAL_IMPORT",
+            documentType: ref.comprobante as "INVOICE" | "CREDIT_NOTE" | "DEBIT_NOTE",
+            documentNumber: serie,
+            accessKey: ref.claveAcceso,
+            authorizationDate: ref.fechaAutorizacion,
+            issueDate: ref.fechaEmision,
+            customerIdentificationType: ref.tipoId,
+            customerIdentification: ref.identificacion,
+            customerName: ref.nombreCliente,
+            customerId,
+            subtotal: new Prisma.Decimal(ref.subtotal),
+            taxTotal: new Prisma.Decimal(ref.iva),
+            total: new Prisma.Decimal(ref.total),
+            observation: ref.observacionFactura,
+            status: "IMPORTED",
+            importBatchId: batchId,
+            importMode: importMode,
+            effectsApplied: true,
+            linkedSaleId: sale.id,
+            createdByUserId: userId,
+            items: itemsData.length > 0 ? { create: itemsData } : undefined,
+          },
+        });
+        imported++;
+        totalAmount += ref.total;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "error desconocido";
+        if (msg.includes("Unique constraint")) {
+          skipped++;
+        } else {
+          errors.push({ serie, message: msg });
+        }
+      }
+      continue;
+    }
+
+    // ── HISTORICAL / MIGRATION: record as ExternalSalesDocument ─────────
     try {
       await prisma.externalSalesDocument.create({
         data: {
@@ -637,6 +775,7 @@ export async function confirmImportV2(
           observation: ref.observacionFactura,
           status: "IMPORTED",
           importBatchId: batchId,
+          importMode: importMode,
           createdByUserId: userId,
           items: itemsData.length > 0 ? { create: itemsData } : undefined,
         },
@@ -648,7 +787,7 @@ export async function confirmImportV2(
       if (msg.includes("Unique constraint")) {
         skipped++;
       } else {
-        errors.push(`${serie}: ${msg}`);
+        errors.push({ serie, message: msg });
       }
     }
   }
@@ -658,11 +797,89 @@ export async function confirmImportV2(
     data: {
       status: errors.length > 0 ? (imported > 0 ? "PARTIAL" : "FAILED") : "COMPLETED",
       importedSales: imported,
+      skippedSales: skipped,
       totalDocuments: groups.size,
       totalAmount: new Prisma.Decimal(totalAmount),
+      importMode: importMode,
+      warehouseId: options.warehouseId ?? null,
+      errorMessages: errors.length > 0 ? (errors as unknown as Prisma.InputJsonValue) : Prisma.JsonNull,
       completedAt: new Date(),
     },
   });
 
   return { imported, skipped, errors, totalAmount };
+}
+
+// ── Error Report ────────────────────────────────────────────────────────────
+
+export async function generateImportErrorReport(
+  tenantId: string,
+  batchId: string,
+): Promise<Buffer> {
+  const prisma = getPrismaClient();
+
+  const batch = await prisma.salesImportBatch.findFirst({
+    where: { id: batchId, tenantId },
+    select: {
+      id: true,
+      fileName: true,
+      status: true,
+      importedSales: true,
+      skippedSales: true,
+      totalDocuments: true,
+      errorMessages: true,
+      importMode: true,
+      createdAt: true,
+      completedAt: true,
+    },
+  });
+
+  if (!batch) throw new Error("Lote no encontrado.");
+
+  const workbook = new ExcelJS.Workbook();
+  const sheet = workbook.addWorksheet("Reporte de errores");
+
+  sheet.columns = [
+    { header: "Lote", key: "batchId", width: 20 },
+    { header: "Archivo", key: "fileName", width: 30 },
+    { header: "Estado", key: "status", width: 15 },
+    { header: "Modo", key: "mode", width: 15 },
+    { header: "Importados", key: "imported", width: 12 },
+    { header: "Omitidos", key: "skipped", width: 12 },
+    { header: "Total docs", key: "total", width: 12 },
+    { header: "Serie", key: "serie", width: 25 },
+    { header: "Error", key: "error", width: 60 },
+  ];
+
+  const errorEntries = (batch.errorMessages as Array<{ serie: string; message: string }>) ?? [];
+
+  if (errorEntries.length === 0) {
+    sheet.addRow({
+      batchId: batch.id,
+      fileName: batch.fileName,
+      status: batch.status,
+      mode: batch.importMode,
+      imported: batch.importedSales,
+      skipped: batch.skippedSales,
+      total: batch.totalDocuments,
+      serie: "",
+      error: "Sin errores",
+    });
+  } else {
+    for (const entry of errorEntries) {
+      sheet.addRow({
+        batchId: batch.id,
+        fileName: batch.fileName,
+        status: batch.status,
+        mode: batch.importMode,
+        imported: batch.importedSales,
+        skipped: batch.skippedSales,
+        total: batch.totalDocuments,
+        serie: entry.serie,
+        error: entry.message,
+      });
+    }
+  }
+
+  return Buffer.from(await workbook.xlsx.writeBuffer());
 }

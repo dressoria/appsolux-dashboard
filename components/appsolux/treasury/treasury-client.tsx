@@ -27,6 +27,7 @@ import {
 } from "./ui";
 import { TreasuryImport } from "./treasury-import";
 import { ReconciliationClient } from "./reconciliation-client";
+import { PortfolioOperations } from "./portfolio-operations";
 
 const endpoint = (view: TreasuryView) =>
   view === "cash/postdated-checks"
@@ -156,6 +157,7 @@ export function TreasuryClient({ view }: { view: TreasuryView }) {
         type: "checkbox",
         initial: action.row?.defaultAccount === true,
       },
+      { name: "accountingAccountId", label: "Cuenta contable de fondos (si usa contabilidad automática)", type: "select", required: false, initial: value(action.row, "accountingAccountId"), options: selectOptions(options.data?.accountingAccounts?.filter((a) => a.rootType === "ASSET") ?? []) },
     );
     if (!action.row)
       fields.push(moneyField("openingBalance", "Saldo inicial", "0"), {
@@ -271,12 +273,17 @@ export function TreasuryClient({ view }: { view: TreasuryView }) {
     );
     help =
       "Los ingresos/egresos de caja requieren una sesión abierta. Un movimiento confirmado se corrige con un reverso.";
+    if (view.startsWith("banks")) fields.push({ name: "status", label: "Estado del movimiento", type: "select", options: [{ value: "CONFIRMED", label: "Efectivamente realizado" }, { value: "PENDING", label: "Pendiente; no modifica el saldo" }] }, { name: "movementType", label: "Tipo", type: "select", options: [{ value: "STANDARD", label: "Ingreso / egreso" }, { value: "BANK_FEE", label: "Comisión bancaria (egreso)" }] });
+  } else if (action?.kind === "confirm-bank") {
+    formTitle = "Confirmar movimiento bancario realizado";
+    formPath = `banks/movements/${value(action.row, "id")}/confirm`;
+    fields.push({ ...at, required: true }, { ...reference, required: true }, { name: "evidence", label: "Comprobante de la operación realizada" });
   } else if (action?.kind === "transfer") {
-    formTitle = "Transferencia entre bancos";
+    formTitle = "Transferencia entre cuentas";
     formPath = "banks/transfers";
     fields.push(
-      accountSelect("fromAccountId", "Banco origen", banks),
-      accountSelect("toAccountId", "Banco destino", banks),
+      accountSelect("fromAccountId", "Cuenta origen", accounts.filter((a) => a.type === "BANK" || a.type === "CASH")),
+      accountSelect("toAccountId", "Cuenta destino", accounts.filter((a) => a.type === "BANK" || a.type === "CASH")),
       moneyField(),
       { ...at },
       reference,
@@ -295,10 +302,10 @@ export function TreasuryClient({ view }: { view: TreasuryView }) {
         "Efectivo contado",
         value(action.row, "balance"),
       ),
-      notes,
+      { name: "reason", label: "Motivo de diferencia de arqueo", required: false },
     );
     help =
-      "El servidor calcula el esperado y la diferencia. Se conserva un snapshot de cierre; una diferencia no modifica silenciosamente el saldo.";
+      "El servidor conserva el cierre y registra cualquier diferencia física como un ajuste auditado. Indica el motivo si el contado difiere del saldo.";
   } else if (action?.kind === "reverse") {
     formTitle = "Reversar movimiento manual";
     formPath = "movements/reverse";
@@ -436,6 +443,8 @@ export function TreasuryClient({ view }: { view: TreasuryView }) {
         ),
       },
       { ...at },
+      { ...reference, required: true },
+      { name: "evidence", label: "Comprobante de acreditación efectivamente recibida" },
     );
     help = `Bruto ${moneyLabel(action.row?.grossAmount)} · Comisión ${moneyLabel(action.row?.feeAmount)} · Neto ${moneyLabel(action.row?.netAmount)}. Se registra el neto en el banco y se descarga el canal de tarjeta.`;
   } else if (action?.kind === "check") {
@@ -642,6 +651,7 @@ export function TreasuryClient({ view }: { view: TreasuryView }) {
       {
         label: "Acción",
         render: (r) =>
+          r.status === "PENDING" && view === "banks/movements" ? <Button disabled={busy} size="sm" variant="outline" onClick={() => setAction({ kind: "confirm-bank", row: r })}>Confirmar realizada</Button> :
           r.sourceType === "MANUAL" &&
           r.status === "CONFIRMED" &&
           !r.reversal &&
@@ -846,6 +856,7 @@ export function TreasuryClient({ view }: { view: TreasuryView }) {
   }
   return (
     <div className="space-y-5">
+      {options.data && (portfolio || advances) && <PortfolioOperations options={options.data} />}
       {error && <Notice error>{error}</Notice>}
       {message && (
         <p
@@ -964,7 +975,7 @@ export function TreasuryClient({ view }: { view: TreasuryView }) {
                     ? { id: action.row.id }
                     : {}),
                   ...(action.kind === "close"
-                    ? { accountId: action.row?.id, action: "close" }
+                    ? { accountId: action.row?.id, sessionId: child(action.row ?? {}, "lastSession").id, action: "close" }
                     : {}),
                   ...(action.kind === "reverse" ? { id: action.row?.id } : {}),
                   ...(action.kind === "check-transition"
@@ -1281,7 +1292,7 @@ function TreasurySummary({
                         a.type ===
                         (payment.method === "cash"
                           ? "CASH"
-                          : payment.method === "card"
+                          : ["card", "credit_card", "debit_card"].includes(String(payment.method))
                             ? "CARD"
                             : "BANK"),
                     )

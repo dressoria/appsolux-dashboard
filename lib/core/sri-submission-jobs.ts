@@ -178,11 +178,11 @@ export async function createSriSubmissionJobForDocument(params: {
     };
   }
 
-  if (doc.environment !== "TEST") {
+  if (doc.environment === "PRODUCTION" && !process.env.SRI_PRODUCTION_SUBMISSION_ENABLED) {
     return {
       ok: false,
       code: "UNSUPPORTED_ENVIRONMENT",
-      reason: "El envio a SRI produccion todavia no esta habilitado.",
+      reason: "El envio a SRI produccion requiere activar SRI_PRODUCTION_SUBMISSION_ENABLED.",
     };
   }
 

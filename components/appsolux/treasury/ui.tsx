@@ -15,6 +15,9 @@ export type Options = {
   customers: Row[];
   suppliers: Row[];
   users: Row[];
+  accountingAccounts?: Row[];
+  autoPostingEnabled?: boolean;
+  canManage?: boolean;
 };
 export const value = (row: Row | null | undefined, key: string) =>
   typeof row?.[key] === "string"
@@ -93,6 +96,8 @@ export const labels: Record<string, string> = {
   CARD_COLLECTION: "Cobro tarjeta",
   CARD_SETTLEMENT: "Acreditación tarjeta",
   CARD_FEE: "Comisión tarjeta",
+  BANK_FEE: "Comisión bancaria",
+  SALE_REFUND: "Devolución efectiva de venta",
   CHECK_CLEARED: "Clearing cheque",
   CHECK_BOUNCED: "Cheque devuelto",
   ADJUSTMENT: "Ajuste",
@@ -359,7 +364,7 @@ export function ActionForm({
         ))}
       </div>
       <Button
-        className="bg-blue-600 text-white hover:bg-blue-700"
+        className="bg-[#FF0099] text-white hover:bg-[#d90082]"
         disabled={busy}
         type="submit"
       >

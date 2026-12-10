@@ -16,12 +16,17 @@ import {
   manualMovement,
   transfer,
   reverseManualMovement,
+  confirmPendingBankMovement,
 } from "./accounts";
 import {
   createObligation,
   collectOrPay,
   createAdvance,
   applyAdvance,
+  collectOrPayBatch,
+  reverseObligationPayment,
+  reverseAdvanceApplication,
+  partyStatement,
 } from "./obligations";
 import { createCheck, transitionCheck } from "./checks";
 import { createCardCollection, settleCard } from "./cards";
@@ -38,13 +43,21 @@ import {
   importStatement,
   confirmMatch,
   completeReconciliation,
+  unmatchStatement,
 } from "./reconciliation";
 import { allocateNewPayment, linkNewPurchasePayable } from "./integration";
 import { id, pageParams, dec, money, TreasuryError } from "./domain";
 import type { Actor } from "./db";
+import { hasPermission } from "@/lib/auth/permissions";
 import { gateModuleApiAccess } from "@/lib/core/capabilities";
 
 const dependencies = {
+  permit: async (actor: Actor, write: boolean) => {
+    const { getCurrentUser } = await import("@/lib/auth/current-user");
+    const user = await getCurrentUser();
+    if (!user || user.id !== actor.userId) return false;
+    return hasPermission(user, write ? "erp:manage" : "erp:read");
+  },
   authorize: async (): Promise<Actor | null> => {
     const { getCurrentUser } = await import("@/lib/auth/current-user");
     const user = await getCurrentUser();
@@ -90,16 +103,19 @@ export async function treasuryApi(
   try {
     const actor = await services.authorize();
     if (!actor) return json({ error: "Sesión requerida." }, 401);
+    if (!await services.permit(actor, request.method !== "GET")) return json({ error: "No tiene permiso para esta operación de Tesorería." }, 403);
     if (!isBasicTreasuryPath(path)) {
       const gate = await gateModuleApiAccess(actor.tenantId, "treasury");
       if (gate) return NextResponse.json(gate.body, { status: gate.status });
     }
     const params = request.nextUrl.searchParams;
     if (request.method === "GET") {
+      const statement = path.match(/^statements\/(customers|suppliers)\/([a-zA-Z0-9_-]+)$/);
+      if (statement) return json(await partyStatement(actor, statement[1] === "customers" ? "CUSTOMER" : "SUPPLIER", id(statement[2]), params));
       if (path === "summary")
         return json(await treasurySummary(actor.tenantId));
       if (path === "options")
-        return json(await treasuryOptions(actor.tenantId, params));
+        return json({ ...await treasuryOptions(actor.tenantId, params), canManage: await services.permit(actor, true) });
       if (["cash/accounts", "banks", "cards"].includes(path))
         return json(
           await listAccounts(
@@ -167,7 +183,7 @@ export async function treasuryApi(
             where: {
               createdAt: { gte: activation.createdAt },
               amount: { gt: 0 },
-              method: { in: ["cash", "transfer", "card"] },
+              method: { in: ["cash", "transfer", "deposit", "card", "credit_card", "debit_card"] },
               sale: {
                 tenantId: actor.tenantId,
                 origin: "NORMAL",
@@ -283,6 +299,17 @@ export async function treasuryApi(
     if (!body || typeof body !== "object" || Array.isArray(body))
       throw new TreasuryError("Solicitud inválida.");
     const input = body as Record<string, unknown>;
+    if (request.method === "POST" && path === "banks/reconciliations/unmatch") return json(await unmatchStatement(actor, input));
+    const bankConfirmation = path.match(/^banks\/movements\/([a-zA-Z0-9_-]+)\/confirm$/);
+    if (request.method === "POST" && bankConfirmation) return json(await confirmPendingBankMovement(actor, id(bankConfirmation[1]), input));
+    if (request.method === "POST" && path === "obligations/batch") {
+      if (input.type !== "RECEIVABLE" && input.type !== "PAYABLE") throw new TreasuryError("Tipo de cartera inválido.");
+      return json(await collectOrPayBatch(actor, input.type, input));
+    }
+    const paymentReversal = path.match(/^obligations\/payments\/([a-zA-Z0-9_-]+)\/reverse$/);
+    if (request.method === "POST" && paymentReversal) return json(await reverseObligationPayment(actor, id(paymentReversal[1]), input));
+    const advanceReversal = path.match(/^advances\/applications\/([a-zA-Z0-9_-]+)\/reverse$/);
+    if (request.method === "POST" && advanceReversal) return json(await reverseAdvanceApplication(actor, id(advanceReversal[1]), input));
     // tenantId, balances and paid amounts supplied by clients never become authority.
     if (
       ["cash/accounts", "banks", "cards"].includes(path) &&

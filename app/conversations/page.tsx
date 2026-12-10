@@ -84,7 +84,7 @@ export default async function ConversationsPage({
             Sesion requerida
           </h1>
           <p className="text-muted-foreground">
-            Inicia sesion para ver las conversaciones de Appsolux.
+            Inicia sesión para ver las conversaciones de Facturom.
           </p>
         </div>
       </DashboardShell>

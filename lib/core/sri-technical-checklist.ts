@@ -48,6 +48,7 @@ export type SriTechnicalChecklistInput = {
     quantity: string | number;
     unitPrice: string | number;
   }>;
+  withholdingLineCount?: number;
   profile: {
     ruc: string;
     legalName: string;
@@ -155,40 +156,57 @@ export function runSriTechnicalChecklist(
     fail("issue_point", "Punto de emisión no encontrado");
   }
 
+  const SUPPORTED_DOC_TYPES: Record<string, string> = {
+    INVOICE: "Factura",
+    CREDIT_NOTE: "Nota de crédito",
+    DEBIT_NOTE: "Nota de débito",
+    WITHHOLDING: "Comprobante de retención",
+    REFERRAL_GUIDE: "Guía de remisión",
+    PURCHASE_SETTLEMENT: "Liquidación de compra",
+  };
+
+  const seqLabel = SUPPORTED_DOC_TYPES[input.document.documentType] ?? "comprobante";
   if (input.document.sequenceId && input.document.sequentialNumber != null) {
     pass("sequence", "Secuencia persistida en el comprobante");
   } else if (input.sequence) {
     if (input.sequence.isActive) {
-      pass("sequence", "Secuencia de factura activa y disponible para reservar");
+      pass("sequence", `Secuencia de ${seqLabel.toLowerCase()} activa y disponible para reservar`);
     } else {
-      fail("sequence", "La secuencia de factura está inactiva");
+      fail("sequence", `La secuencia de ${seqLabel.toLowerCase()} está inactiva`);
     }
   } else {
-    fail("sequence", "No hay secuencia de factura para este punto de emisión");
+    fail("sequence", `No hay secuencia de ${seqLabel.toLowerCase()} para este punto de emisión`);
   }
 
-  // ── Comprador ────────────────────────────────────────────────────────────────
+  // ── Contraparte ──────────────────────────────────────────────────────────────
+  const isPurchaseSide = ["WITHHOLDING", "PURCHASE_SETTLEMENT"].includes(input.document.documentType);
+  const isTransport = input.document.documentType === "REFERRAL_GUIDE";
+  const counterpartLabel = isPurchaseSide ? "proveedor" : isTransport ? "transportista/destinatario" : "cliente";
+
   if (input.document.customerName.trim()) {
-    pass("customer_name", "Nombre del cliente presente");
+    pass("customer_name", `Nombre del ${counterpartLabel} presente`);
   } else {
-    fail("customer_name", "Nombre del cliente es requerido");
+    fail("customer_name", `Nombre del ${counterpartLabel} es requerido`);
   }
 
   if (input.document.customerIdentification) {
-    pass("customer_id", "Identificación del cliente presente");
+    pass("customer_id", `Identificación del ${counterpartLabel} presente`);
+  } else if (isPurchaseSide) {
+    fail("customer_id", `Identificación del ${counterpartLabel} es requerida`);
   } else {
     warn("customer_id", "Sin identificación — se usará Consumidor Final (9999999999999)");
   }
 
   if (input.document.customerEmail) {
-    pass("customer_email", "Email del cliente presente");
+    pass("customer_email", `Email del ${counterpartLabel} presente`);
   } else {
-    warn("customer_email", "Sin email del cliente (opcional para envío de comprobante)");
+    warn("customer_email", `Sin email del ${counterpartLabel} (opcional para envío de comprobante)`);
   }
 
   // ── Documento ────────────────────────────────────────────────────────────────
-  if (input.document.documentType === "INVOICE") {
-    pass("doc_type", "Tipo de documento: Factura (soportado en esta fase)");
+  const docTypeLabel = SUPPORTED_DOC_TYPES[input.document.documentType];
+  if (docTypeLabel) {
+    pass("doc_type", `Tipo de documento: ${docTypeLabel} (soportado)`);
   } else {
     fail(
       "doc_type",
@@ -197,13 +215,26 @@ export function runSriTechnicalChecklist(
   }
 
   const total = Number(input.document.grandTotal);
-  if (total > 0) {
+  if (isTransport) {
+    pass("total_positive", "Guía de remisión — sin total monetario");
+  } else if (total > 0) {
     pass("total_positive", `Total mayor a $0 ($${total.toFixed(2)})`);
   } else {
     fail("total_positive", "El total del comprobante debe ser mayor a $0");
   }
 
-  if (input.lines.length > 0) {
+  const isWithholding = input.document.documentType === "WITHHOLDING";
+  if (isTransport) {
+    pass("has_lines", "Guía de remisión — detalle en destinatarios");
+  } else if (isWithholding) {
+    if ((input.withholdingLineCount ?? 0) > 0) {
+      pass("has_lines", `${input.withholdingLineCount} línea(s) de retención`);
+    } else if (input.lines.length > 0) {
+      pass("has_lines", `${input.lines.length} línea(s) de detalle`);
+    } else {
+      fail("has_lines", "El comprobante de retención debe tener al menos una línea de retención");
+    }
+  } else if (input.lines.length > 0) {
     pass("has_lines", `${input.lines.length} línea(s) de detalle`);
 
     const badNames = input.lines.filter((l) => !l.itemName.trim()).length;
@@ -335,6 +366,7 @@ async function loadSriDocumentReadinessContext(tenantId: string, documentId: str
       establishment: true,
       issuePoint: true,
       lines: { orderBy: { createdAt: "asc" } },
+      withholdingLines: true,
     },
   });
 
@@ -420,6 +452,7 @@ export async function getSriDocumentTechnicalChecklist(
       quantity: line.quantity.toString(),
       unitPrice: line.unitPrice.toString(),
     })),
+    withholdingLineCount: context.document.withholdingLines.length,
     profile: context.profile
       ? {
           ruc: context.profile.ruc,

@@ -171,9 +171,21 @@ export const MAPPING_KEY_TABS: Record<string, AccountingAccountMappingKey[]> = {
   Tarjetas: [
     "CARD_CLEARING",
   ],
+  "Tesorería": [
+    "TREASURY_CASH_DIFFERENCE_GAIN",
+    "TREASURY_CASH_DIFFERENCE_LOSS",
+    "TREASURY_BANK_FEES",
+    "TREASURY_OTHER_INCOME",
+    "TREASURY_OTHER_EXPENSE",
+  ],
 };
 
 export const MAPPING_KEY_LABELS: Record<AccountingAccountMappingKey, string> = {
+  TREASURY_CASH_DIFFERENCE_GAIN: "Sobrantes verificados de caja",
+  TREASURY_CASH_DIFFERENCE_LOSS: "Faltantes verificados de caja",
+  TREASURY_BANK_FEES: "Comisiones bancarias",
+  TREASURY_OTHER_INCOME: "Otros ingresos de tesorería",
+  TREASURY_OTHER_EXPENSE: "Otros egresos de tesorería",
   TRANSITORY_CLEARING: "Cuenta transitoria de compensación",
   ASSUMED_WITHHOLDING_LIABILITY: "Retención asumida – pasivo",
   ASSUMED_WITHHOLDING_EXPENSE: "Retención asumida – gasto",

@@ -69,6 +69,7 @@ export async function POST(req: NextRequest) {
     "system",
     xmlContent,
     tenant.taxIdentificationNormalized,
+    { origin: "SRI_SYNC" },
   );
 
   if (result.ok) {

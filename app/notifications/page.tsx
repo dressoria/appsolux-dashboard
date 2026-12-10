@@ -16,7 +16,7 @@ export default async function NotificationsPage() {
             Sesion requerida
           </h1>
           <p className="text-muted-foreground">
-            Inicia sesion para ver tus notificaciones internas de Appsolux.
+            Inicia sesión para ver tus notificaciones de Facturom.
           </p>
         </div>
       </DashboardShell>

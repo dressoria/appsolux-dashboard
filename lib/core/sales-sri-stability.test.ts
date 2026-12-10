@@ -25,6 +25,7 @@ const database = {
     await previous; try { return await action(database); } finally { unlock(); }
   },
   $executeRaw: async () => { locks++; return 0; },
+  tenantSubscription: { findFirst: async () => ({ plan: { key: "enterprise" } }) },
   purchaseSriCredential: {
     findUnique: async ({ where }: { where: { tenantId: string } }) => credentials.find((row) => row.tenantId === where.tenantId) ?? null,
     upsert: async ({ where, update }: { where: { tenantId: string }; update: Partial<PurchaseSriCredential> }) => { credentialWrites++; const row = credentials.find((row) => row.tenantId === where.tenantId)!; Object.assign(row, update); return row; },

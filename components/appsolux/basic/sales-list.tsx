@@ -1,4 +1,5 @@
 "use client";
+import { useFinancialRequest } from "@/lib/client/financial-request";
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -184,6 +185,7 @@ export function SalesList({
   nextHref?: string;
 }) {
   const router = useRouter();
+  const financialFetch = useFinancialRequest();
   const [paymentSaleId, setPaymentSaleId] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -218,7 +220,7 @@ export function SalesList({
     setError("");
     const form = new FormData(event.currentTarget);
     try {
-      const response = await fetch(`/api/basic/sales/${saleId}/payments`, {
+      const response = await financialFetch(`/api/basic/sales/${saleId}/payments`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

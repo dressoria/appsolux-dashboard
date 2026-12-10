@@ -38,7 +38,7 @@ export default async function AdminUpgradeRequestsPage() {
           </h1>
           <p className="text-muted-foreground">
             Esta pantalla solo esta disponible para administradores internos de
-            Appsolux.
+            Facturom.
           </p>
         </div>
       </DashboardShell>

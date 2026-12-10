@@ -61,7 +61,7 @@ async function generateNextNumber(tenantId: string): Promise<string> {
   const prisma = getPrismaClient();
 
   const last = await prisma.accountingJournalEntry.findFirst({
-    where: { tenantId },
+    where: { tenantId, number: { gte: "ASICOM-", lt: "ASICON" } },
     orderBy: { number: "desc" },
     select: { number: true },
   });
@@ -85,9 +85,11 @@ export async function createJournalEntry(
   const prisma = getPrismaClient();
 
   return prisma.$transaction(async (tx) => {
+    // Different sales can be cancelled concurrently in the same tenant.
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${tenantId}), hashtext('accounting-journal-number'))::text`;
     const number = await (async () => {
       const last = await tx.accountingJournalEntry.findFirst({
-        where: { tenantId },
+        where: { tenantId, number: { gte: "ASICOM-", lt: "ASICON" } },
         orderBy: { number: "desc" },
         select: { number: true },
       });
@@ -182,6 +184,9 @@ export async function reverseJournalEntry(
 
     if (!entry) throw new Error("Asiento no encontrado");
     if (entry.status !== "POSTED") throw new Error("Solo se pueden reversar asientos contabilizados");
+    if (await tx.accountingPeriod.findFirst({
+      where: { tenantId, status: { in: ["CLOSED", "LOCKED"] }, startDate: { lte: reversalDate }, endDate: { gte: reversalDate } },
+    })) throw new Error("El período contable de la reversión está cerrado.");
 
     const reversalLines: JournalLineInput[] = entry.lines.map((line) => ({
       accountId: line.accountId,
@@ -203,8 +208,9 @@ export async function reverseJournalEntry(
       },
     });
 
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${tenantId}), hashtext('accounting-journal-number'))::text`;
     const last = await tx.accountingJournalEntry.findFirst({
-      where: { tenantId },
+      where: { tenantId, number: { gte: "ASICOM-", lt: "ASICON" } },
       orderBy: { number: "desc" },
       select: { number: true },
     });
@@ -318,5 +324,79 @@ export async function getJournalEntryById(tenantId: string, entryId: string) {
         orderBy: { createdAt: "asc" },
       },
     },
+  });
+}
+
+export async function createOpeningBalanceEntry(
+  tenantId: string,
+  year: number,
+  lines: JournalLineInput[],
+  createdByUserId: string,
+) {
+  const { totalDebit, totalCredit } = validateLines(lines);
+  const prisma = getPrismaClient();
+  const sourceId = `opening-${year}`;
+
+  const existing = await prisma.accountingJournalEntry.findFirst({
+    where: { tenantId, sourceType: "OPENING", sourceId },
+  });
+  if (existing) throw new Error("Ya existe un asiento de apertura para este año");
+
+  return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${tenantId}), hashtext('accounting-journal-number'))::text`;
+    const last = await tx.accountingJournalEntry.findFirst({
+      where: { tenantId, number: { gte: "ASICOM-", lt: "ASICON" } },
+      orderBy: { number: "desc" },
+      select: { number: true },
+    });
+    let seq = 1;
+    if (last) {
+      const parts = last.number.split("-");
+      const num = parseInt(parts[parts.length - 1], 10);
+      if (!isNaN(num)) seq = num + 1;
+    }
+    const number = `ASICOM-${String(seq).padStart(9, "0")}`;
+
+    const entry = await tx.accountingJournalEntry.create({
+      data: {
+        tenantId,
+        number,
+        date: new Date(year, 0, 1),
+        description: `Saldos iniciales del ejercicio ${year}`,
+        sourceType: "OPENING",
+        sourceId,
+        status: "POSTED",
+        totalDebit,
+        totalCredit,
+        createdByUserId,
+        postedByUserId: createdByUserId,
+        postedAt: new Date(),
+      },
+    });
+
+    await tx.accountingJournalLine.createMany({
+      data: lines.map((line) => ({
+        tenantId,
+        entryId: entry.id,
+        accountId: line.accountId,
+        description: line.description ?? null,
+        debit: new Decimal(line.debit || "0"),
+        credit: new Decimal(line.credit || "0"),
+        costCenterId: line.costCenterId ?? null,
+        counterpartyType: line.counterpartyType ?? null,
+        counterpartyId: line.counterpartyId ?? null,
+        reference: line.reference ?? null,
+      })),
+    });
+
+    return tx.accountingJournalEntry.findUnique({
+      where: { id: entry.id },
+      include: {
+        lines: {
+          include: { account: { select: { id: true, code: true, name: true } } },
+          orderBy: { createdAt: "asc" },
+        },
+      },
+    });
   });
 }

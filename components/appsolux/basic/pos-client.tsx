@@ -1,4 +1,5 @@
 "use client";
+import { useFinancialRequest } from "@/lib/client/financial-request";
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -10,7 +11,6 @@ import {
   ChevronUp,
   FileCheck2,
   Minus,
-  Package,
   Pencil,
   Plus,
   ReceiptText,
@@ -221,6 +221,7 @@ export function BasicPosClient({
   const useServerPagination = engine === "CORE";
 
   // ── Core state ─────────────────────────────────────────────────────────────
+  const financialFetch = useFinancialRequest();
   const [cart, setCart] = useState<CartItem[]>([]);
   const [customerId, setCustomerId] = useState(initialCustomerId ?? "");
   const [paymentMethod, setPaymentMethod] = useState("cash");
@@ -283,7 +284,8 @@ export function BasicPosClient({
   const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // ── Warehouse (SHARED_ERP) ─────────────────────────────────────────────────
-  const [selectedWarehouse, setSelectedWarehouse] = useState(initialWarehouseName);
+  const [warehouseChoice, setSelectedWarehouse] = useState(initialWarehouseName);
+  const selectedWarehouse = warehouses.some((w) => w.name === warehouseChoice) ? warehouseChoice : warehouses.find((w) => w.name === initialWarehouseName)?.name ?? warehouses[0]?.name ?? "";
 
   // ── Refs ────────────────────────────────────────────────────────────────────
   const hydrated = useRef(false);
@@ -291,7 +293,7 @@ export function BasicPosClient({
   const cartProductCache = useRef(new Map<string, Product>());
 
   // Seed cache with initial products
-  for (const p of products) cartProductCache.current.set(p.id, p);
+  useEffect(() => { for (const p of products) cartProductCache.current.set(p.id, p); }, [products]);
 
   const cartStorageKey = tenantId && userId ? `pos_cart_${tenantId}_${userId}` : "";
 
@@ -408,13 +410,6 @@ export function BasicPosClient({
     return () => document.removeEventListener("mousedown", handleClick);
   }, []);
 
-  // ── Warehouse default ──────────────────────────────────────────────────────
-  useEffect(() => {
-    if (!warehouses.length) return;
-    if (selectedWarehouse && warehouses.some((w) => w.name === selectedWarehouse)) return;
-    setSelectedWarehouse(initialWarehouseName || warehouses[0]?.name || "");
-  }, [initialWarehouseName, selectedWarehouse, warehouses]);
-
   // ── Auto-update paid amount ────────────────────────────────────────────────
   const cartTotals = cart.reduce(
     (acc, item) => {
@@ -433,7 +428,6 @@ export function BasicPosClient({
     if (!paidAmountManual.current && paymentMethod !== "credit") {
       setPaidAmount(cartTotals.total > 0 ? cartTotals.total.toFixed(2) : "");
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cartTotals.total, paymentMethod]);
 
   const subtotalByRate = cart.reduce(
@@ -698,7 +692,8 @@ export function BasicPosClient({
       const body: Record<string, unknown> = {
         customerId: customerId || undefined,
         paymentMethod: paymentMethod === "multiple" ? "cash" : paymentMethod,
-        paidAmount: paymentMethod === "credit" ? 0 : paidNum,
+        paidAmount: paymentMethod === "credit" ? 0 : paymentMethod === "cash" ? Math.min(paidNum, cartTotals.total) : paidNum,
+        cashReceived: paymentMethod === "cash" ? paidNum : undefined,
         outputMode,
         sriPaymentCode,
         ...fiscalSelection(outputMode, establishmentId, issuePointId),
@@ -713,7 +708,7 @@ export function BasicPosClient({
       const paymentsPayload = buildPaymentsPayload();
       if (paymentsPayload) body.payments = paymentsPayload;
 
-      const response = await fetch(saleEndpoint, {
+      const response = await financialFetch(saleEndpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),

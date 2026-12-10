@@ -19,11 +19,14 @@ import {
   ChevronDown,
   Copy,
   Shield,
+  FileText,
+  History,
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -87,8 +90,40 @@ type Token = {
   createdAt: string;
 };
 
+type ImportMode = "HISTORICAL" | "MIGRATION" | "NEW_SALE";
+
+type MigrationEffects = {
+  inventory: boolean;
+  receivables: boolean;
+  collections: boolean;
+  accounting: boolean;
+};
+
+type ImportResult = {
+  imported: number;
+  skipped: number;
+  errors: string[];
+  totalAmount: number;
+  batchId?: string;
+};
+
+type BatchEntry = {
+  id: string;
+  fileName: string;
+  sourceType: string;
+  importMode?: string;
+  status: string;
+  totalRows: number;
+  importedSales: number;
+  skippedSales?: number;
+  totalAmount: string;
+  createdAt: string;
+  completedAt: string | null;
+  createdByName: string;
+};
+
 type Tab = "consolidated" | "import" | "automatic";
-type ImportStep = "upload" | "preview" | "result";
+type ImportStep = "upload" | "mode" | "preview" | "result";
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -116,6 +151,25 @@ const PREVIEW_STATUS: Record<string, { label: string; className: string; icon: t
   ERROR: { label: "Error", className: "text-red-700", icon: XCircle },
   DUPLICATE: { label: "Duplicada", className: "text-slate-500", icon: Clock },
 };
+
+const MODE_LABELS: Record<ImportMode, string> = {
+  HISTORICAL: "Histórica",
+  MIGRATION: "Migración",
+  NEW_SALE: "Venta nueva",
+};
+
+const BATCH_STATUS_BADGES: Record<string, { label: string; className: string }> = {
+  COMPLETED: { label: "Completado", className: "bg-emerald-50 text-emerald-700 border-emerald-200" },
+  PARTIAL: { label: "Parcial", className: "bg-amber-50 text-amber-700 border-amber-200" },
+  FAILED: { label: "Fallido", className: "bg-red-50 text-red-700 border-red-200" },
+  PROCESSING: { label: "Procesando", className: "bg-blue-50 text-blue-700 border-blue-200" },
+  UPLOADED: { label: "Subido", className: "bg-slate-50 text-slate-700 border-slate-200" },
+  VALIDATED: { label: "Validado", className: "bg-slate-50 text-slate-700 border-slate-200" },
+};
+
+function isXmlFile(name: string): boolean {
+  return name.toLowerCase().endsWith(".xml");
+}
 
 // ── Component ────────────────────────────────────────────────────────────────
 
@@ -318,42 +372,97 @@ function ImportTab() {
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   const [loading, setLoading] = useState(false);
-  const [result, setResult] = useState<{ imported: number; skipped: number; errors: string[]; totalAmount: number } | null>(null);
+  const [error, setError] = useState("");
+  const [result, setResult] = useState<ImportResult | null>(null);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const fileRef = useRef<HTMLInputElement>(null);
+
+  const [importMode, setImportMode] = useState<ImportMode>("HISTORICAL");
+  const [migrationEffects, setMigrationEffects] = useState<MigrationEffects>({
+    inventory: false,
+    receivables: false,
+    collections: false,
+    accounting: false,
+  });
+  const [warehouseId, setWarehouseId] = useState("");
+  const [createMissingCustomers, setCreateMissingCustomers] = useState(false);
+
+  function buildFormData(): FormData {
+    const form = new FormData();
+    if (isXmlFile(file!.name)) {
+      form.append("files", file!);
+    } else {
+      form.append("file", file!);
+    }
+    form.append("importMode", importMode);
+    if (createMissingCustomers) form.append("createMissingCustomers", "true");
+    if (importMode === "MIGRATION" || importMode === "NEW_SALE") {
+      if (warehouseId) form.append("warehouseId", warehouseId);
+    }
+    if (importMode === "MIGRATION") {
+      if (migrationEffects.inventory) form.append("effectInventory", "true");
+      if (migrationEffects.receivables) form.append("effectReceivables", "true");
+      if (migrationEffects.collections) form.append("effectCollections", "true");
+      if (migrationEffects.accounting) form.append("effectAccounting", "true");
+    }
+    return form;
+  }
 
   async function handleUpload() {
     if (!file) return;
     setLoading(true);
+    setError("");
     try {
-      const form = new FormData();
-      form.append("file", file);
-      const res = await fetch("/api/sales-import/preview", { method: "POST", body: form });
-      const data = await res.json();
-      if (data.ok) {
-        setPreview(data.preview);
-        setStep("preview");
+      if (isXmlFile(file.name)) {
+        setStep("mode");
       } else {
-        alert(data.error ?? "Error al procesar.");
+        const form = new FormData();
+        form.append("file", file);
+        const res = await fetch("/api/sales-import/preview", { method: "POST", body: form });
+        const data = await res.json();
+        if (data.ok) {
+          setPreview(data.preview);
+          setStep("mode");
+        } else {
+          setError(data.error ?? "Error al procesar el archivo.");
+        }
       }
     } finally {
       setLoading(false);
     }
   }
 
+  async function handleProceedToPreview() {
+    if (!file) return;
+    if (isXmlFile(file.name)) {
+      await handleConfirm();
+      return;
+    }
+    if (preview) {
+      setStep("preview");
+    }
+  }
+
   async function handleConfirm() {
     if (!file) return;
     setLoading(true);
+    setError("");
     try {
-      const form = new FormData();
-      form.append("file", file);
-      const res = await fetch("/api/sales-import/confirm", { method: "POST", body: form });
+      const form = buildFormData();
+      const endpoint = isXmlFile(file.name) ? "/api/sales-import/xml" : "/api/sales-import/confirm";
+      const res = await fetch(endpoint, { method: "POST", body: form });
       const data = await res.json();
       if (data.ok) {
-        setResult(data);
+        setResult({
+          imported: data.imported,
+          skipped: data.skipped,
+          errors: data.errors ?? [],
+          totalAmount: data.totalAmount,
+          batchId: data.batchId,
+        });
         setStep("result");
       } else {
-        alert(data.error ?? "Error al importar.");
+        setError(data.error ?? "Error al importar.");
       }
     } finally {
       setLoading(false);
@@ -365,7 +474,12 @@ function ImportTab() {
     setFile(null);
     setPreview(null);
     setResult(null);
+    setError("");
     setExpanded(new Set());
+    setImportMode("HISTORICAL");
+    setMigrationEffects({ inventory: false, receivables: false, collections: false, accounting: false });
+    setWarehouseId("");
+    setCreateMissingCustomers(false);
     if (fileRef.current) fileRef.current.value = "";
   }
 
@@ -377,12 +491,26 @@ function ImportTab() {
     });
   }
 
+  function toggleEffect(key: keyof MigrationEffects) {
+    setMigrationEffects((prev) => ({ ...prev, [key]: !prev[key] }));
+  }
+
+  const activeEffectLabels: string[] = [];
+  if (migrationEffects.inventory) activeEffectLabels.push("inventario");
+  if (migrationEffects.receivables) activeEffectLabels.push("cuentas por cobrar");
+  if (migrationEffects.collections) activeEffectLabels.push("cobros");
+  if (migrationEffects.accounting) activeEffectLabels.push("contabilidad");
+
   return (
     <>
-      <div className="flex items-start gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-        <p>Las ventas importadas son históricas. No se enviarán al SRI ni modificarán el stock actual.</p>
-      </div>
+      {error && (
+        <div className="flex items-start gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+          <XCircle className="mt-0.5 h-4 w-4 shrink-0" />
+          <p>{error}</p>
+        </div>
+      )}
+
+      {/* ── Step: Upload ──────────────────────────────────────────────── */}
 
       {step === "upload" && (
         <Card>
@@ -400,19 +528,163 @@ function ImportTab() {
 
             <div className="rounded-lg border-2 border-dashed border-slate-200 p-8 text-center">
               <FileSpreadsheet className="mx-auto h-10 w-10 text-slate-300" />
-              <p className="mt-2 text-sm text-slate-500">CSV o XLSX con el formato de la plantilla</p>
-              <input ref={fileRef} type="file" accept=".csv,.xlsx" className="mt-3" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+              <p className="mt-2 text-sm text-slate-500">Soporta CSV, XLSX y XML de comprobantes electrónicos</p>
+              <input
+                ref={fileRef}
+                type="file"
+                accept=".csv,.xlsx,.xml"
+                className="mt-3"
+                onChange={(e) => { setFile(e.target.files?.[0] ?? null); setError(""); }}
+              />
             </div>
 
             <Button onClick={handleUpload} disabled={!file || loading} className="bg-[#1E52F1] hover:bg-[#1E52F1]/90">
-              {loading ? "Procesando..." : "Previsualizar"}
+              {loading ? "Procesando..." : "Continuar"}
             </Button>
           </CardContent>
         </Card>
       )}
 
+      {/* ── Step: Mode Selection ──────────────────────────────────────── */}
+
+      {step === "mode" && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <FileText className="h-5 w-5" /> Modalidad de importación
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-5">
+            {/* HISTORICAL */}
+            <label className={`flex cursor-pointer gap-3 rounded-lg border p-4 transition-colors ${importMode === "HISTORICAL" ? "border-[#1E52F1] bg-blue-50/40" : "border-slate-200 hover:border-slate-300"}`}>
+              <input
+                type="radio"
+                name="importMode"
+                value="HISTORICAL"
+                checked={importMode === "HISTORICAL"}
+                onChange={() => setImportMode("HISTORICAL")}
+                className="mt-0.5 accent-[#1E52F1]"
+              />
+              <div>
+                <p className="text-sm font-semibold text-slate-900">Registro histórico <span className="ml-1 text-xs font-normal text-slate-500">(predeterminada)</span></p>
+                <p className="mt-0.5 text-xs text-slate-600">Los documentos se importan para consulta y reportes. No se modifica inventario, cartera ni contabilidad.</p>
+              </div>
+            </label>
+
+            {/* MIGRATION */}
+            <label className={`flex cursor-pointer gap-3 rounded-lg border p-4 transition-colors ${importMode === "MIGRATION" ? "border-[#1E52F1] bg-blue-50/40" : "border-slate-200 hover:border-slate-300"}`}>
+              <input
+                type="radio"
+                name="importMode"
+                value="MIGRATION"
+                checked={importMode === "MIGRATION"}
+                onChange={() => setImportMode("MIGRATION")}
+                className="mt-0.5 accent-[#1E52F1]"
+              />
+              <div className="flex-1">
+                <p className="text-sm font-semibold text-slate-900">Migración con efectos operativos</p>
+                <p className="mt-0.5 text-xs text-slate-600">Permite aplicar efectos autorizados explícitamente sobre inventario, cartera y contabilidad.</p>
+              </div>
+            </label>
+
+            {importMode === "MIGRATION" && (
+              <div className="ml-8 space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-4">
+                <p className="text-xs font-medium text-slate-700">Seleccione los efectos a aplicar:</p>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <label className="flex items-center gap-2 text-sm text-slate-700">
+                    <input type="checkbox" checked={migrationEffects.inventory} onChange={() => toggleEffect("inventory")} className="accent-[#1E52F1]" />
+                    Descontar inventario
+                  </label>
+                  <label className="flex items-center gap-2 text-sm text-slate-700">
+                    <input type="checkbox" checked={migrationEffects.receivables} onChange={() => toggleEffect("receivables")} className="accent-[#1E52F1]" />
+                    Registrar cuentas por cobrar
+                  </label>
+                  <label className="flex items-center gap-2 text-sm text-slate-700">
+                    <input type="checkbox" checked={migrationEffects.collections} onChange={() => toggleEffect("collections")} className="accent-[#1E52F1]" />
+                    Registrar cobros históricos
+                  </label>
+                  <label className="flex items-center gap-2 text-sm text-slate-700">
+                    <input type="checkbox" checked={migrationEffects.accounting} onChange={() => toggleEffect("accounting")} className="accent-[#1E52F1]" />
+                    Contabilizar
+                  </label>
+                </div>
+
+                {migrationEffects.inventory && (
+                  <div className="space-y-1">
+                    <Label className="text-xs text-slate-600">Bodega</Label>
+                    <Input
+                      value={warehouseId}
+                      onChange={(e) => setWarehouseId(e.target.value)}
+                      placeholder="ID de bodega (opcional — usa la predeterminada)"
+                      className="h-9"
+                    />
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* NEW_SALE */}
+            <label className={`flex cursor-pointer gap-3 rounded-lg border p-4 transition-colors ${importMode === "NEW_SALE" ? "border-[#1E52F1] bg-blue-50/40" : "border-slate-200 hover:border-slate-300"}`}>
+              <input
+                type="radio"
+                name="importMode"
+                value="NEW_SALE"
+                checked={importMode === "NEW_SALE"}
+                onChange={() => setImportMode("NEW_SALE")}
+                className="mt-0.5 accent-[#1E52F1]"
+              />
+              <div>
+                <p className="text-sm font-semibold text-slate-900">Ventas nuevas</p>
+                <p className="mt-0.5 text-xs text-slate-600">Cada documento crea una venta real con efectos completos: inventario, tesorería y contabilidad. Todos los productos deben existir en el catálogo. No se emiten comprobantes electrónicos.</p>
+              </div>
+            </label>
+
+            {importMode === "NEW_SALE" && (
+              <div className="ml-8 space-y-3 rounded-lg border border-violet-200 bg-violet-50/50 p-4">
+                <div>
+                  <Label htmlFor="warehouse-new-sale" className="text-xs font-medium text-slate-700">Bodega (opcional)</Label>
+                  <Input
+                    id="warehouse-new-sale"
+                    placeholder="ID de bodega"
+                    value={warehouseId}
+                    onChange={(e) => setWarehouseId(e.target.value)}
+                    className="mt-1 h-8 text-xs"
+                  />
+                  <p className="mt-1 text-[11px] text-slate-500">Si no se indica, se usará la bodega predeterminada.</p>
+                </div>
+              </div>
+            )}
+
+            {/* Create missing customers */}
+            <div className="border-t pt-4">
+              <label className="flex items-center gap-2 text-sm text-slate-700">
+                <input type="checkbox" checked={createMissingCustomers} onChange={() => setCreateMissingCustomers(!createMissingCustomers)} className="accent-[#1E52F1]" />
+                Crear clientes faltantes automáticamente
+              </label>
+              <p className="ml-6 text-xs text-slate-500">Si un cliente del archivo no existe en Facturom, se creará con los datos proporcionados.</p>
+            </div>
+
+            <div className="flex gap-3 pt-2">
+              <Button variant="outline" onClick={() => { setStep("upload"); setError(""); }}>Volver</Button>
+              <Button
+                onClick={handleProceedToPreview}
+                disabled={loading}
+                className="bg-[#1E52F1] hover:bg-[#1E52F1]/90"
+              >
+                {loading ? "Procesando..." : isXmlFile(file?.name ?? "") ? "Importar XML" : "Continuar con vista previa"}
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* ── Step: Preview ─────────────────────────────────────────────── */}
+
       {step === "preview" && preview && (
         <div className="space-y-4">
+          {/* Mode banner */}
+          <ModeBanner importMode={importMode} activeEffectLabels={activeEffectLabels} />
+
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
             <MiniCard label="Documentos" value={String(preview.totalDocuments)} />
             <MiniCard label="Válidos" value={String(preview.validDocuments)} tone="success" />
@@ -446,34 +718,14 @@ function ImportTab() {
                       const Icon = st?.icon ?? CheckCircle2;
                       const isExpanded = expanded.has(doc.serie);
                       return (
-                        <>
-                          <tr key={doc.serie} className="border-b last:border-0 hover:bg-slate-50/50 cursor-pointer" onClick={() => toggleExpand(doc.serie)}>
-                            <td className="px-3 py-2">
-                              <ChevronDown className={`h-4 w-4 text-slate-400 transition-transform ${isExpanded ? "rotate-180" : ""}`} />
-                            </td>
-                            <td className="px-3 py-2 font-mono text-xs font-medium">{doc.serie}</td>
-                            <td className="px-3 py-2 whitespace-nowrap">{doc.issueDate ? new Date(doc.issueDate).toLocaleDateString("es-EC") : "—"}</td>
-                            <td className="px-3 py-2">{doc.customerName}</td>
-                            <td className="px-3 py-2 text-center">{doc.itemCount}</td>
-                            <td className="px-3 py-2 text-right tabular-nums">{money(doc.subtotal)}</td>
-                            <td className="px-3 py-2 text-right tabular-nums">{money(doc.tax)}</td>
-                            <td className="px-3 py-2 text-right tabular-nums font-medium">{money(doc.total)}</td>
-                            <td className="px-3 py-2">
-                              <span className={`inline-flex items-center gap-1 text-xs font-medium ${st?.className ?? ""}`}>
-                                <Icon className="h-3.5 w-3.5" /> {st?.label ?? doc.status}
-                              </span>
-                            </td>
-                          </tr>
-                          {isExpanded && (
-                            <tr key={`${doc.serie}-msgs`}>
-                              <td colSpan={9} className="bg-slate-50 px-6 py-2">
-                                <ul className="list-disc list-inside text-xs text-slate-600 space-y-0.5">
-                                  {doc.messages.map((m, i) => <li key={i}>{m}</li>)}
-                                </ul>
-                              </td>
-                            </tr>
-                          )}
-                        </>
+                        <PreviewRow
+                          key={doc.serie}
+                          doc={doc}
+                          st={st}
+                          Icon={Icon}
+                          isExpanded={isExpanded}
+                          onToggle={() => toggleExpand(doc.serie)}
+                        />
                       );
                     })}
                   </tbody>
@@ -483,7 +735,7 @@ function ImportTab() {
           </Card>
 
           <div className="flex gap-3">
-            <Button variant="outline" onClick={resetImport}>Cancelar</Button>
+            <Button variant="outline" onClick={() => setStep("mode")}>Volver</Button>
             <Button
               onClick={handleConfirm}
               disabled={preview.errorDocuments > 0 && preview.validDocuments === 0 && preview.warningDocuments === 0 || loading}
@@ -495,6 +747,8 @@ function ImportTab() {
         </div>
       )}
 
+      {/* ── Step: Result ──────────────────────────────────────────────── */}
+
       {step === "result" && result && (
         <Card>
           <CardContent className="space-y-4 pt-6">
@@ -505,6 +759,7 @@ function ImportTab() {
                 <p className="text-sm text-slate-600">
                   {result.imported} documentos importados · {result.skipped} omitidos (duplicados) · Total: {money(result.totalAmount)}
                 </p>
+                <p className="text-xs text-slate-500 mt-0.5">Modalidad: {MODE_LABELS[importMode]}</p>
               </div>
             </div>
 
@@ -517,11 +772,201 @@ function ImportTab() {
               </div>
             )}
 
-            <Button onClick={resetImport} variant="outline">Importar otro archivo</Button>
+            <div className="flex gap-3 flex-wrap">
+              <Button onClick={resetImport} variant="outline">Importar otro archivo</Button>
+              {result.batchId && result.errors.length > 0 && (
+                <Button variant="outline" size="sm" asChild>
+                  <a href={`/api/sales-import/batches/${result.batchId}/report`} download>
+                    <Download className="mr-1 h-4 w-4" /> Descargar reporte de errores
+                  </a>
+                </Button>
+              )}
+            </div>
           </CardContent>
         </Card>
       )}
+
+      {/* ── Import History ────────────────────────────────────────────── */}
+
+      <ImportHistorySection />
     </>
+  );
+}
+
+// ── Preview Row (extracted for key correctness) ─────────────────────────────
+
+function PreviewRow({ doc, st, Icon, isExpanded, onToggle }: {
+  doc: DocumentPreview;
+  st: { label: string; className: string; icon: typeof CheckCircle2 } | undefined;
+  Icon: typeof CheckCircle2;
+  isExpanded: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <>
+      <tr className="border-b last:border-0 hover:bg-slate-50/50 cursor-pointer" onClick={onToggle}>
+        <td className="px-3 py-2">
+          <ChevronDown className={`h-4 w-4 text-slate-400 transition-transform ${isExpanded ? "rotate-180" : ""}`} />
+        </td>
+        <td className="px-3 py-2 font-mono text-xs font-medium">{doc.serie}</td>
+        <td className="px-3 py-2 whitespace-nowrap">{doc.issueDate ? new Date(doc.issueDate).toLocaleDateString("es-EC") : "—"}</td>
+        <td className="px-3 py-2">{doc.customerName}</td>
+        <td className="px-3 py-2 text-center">{doc.itemCount}</td>
+        <td className="px-3 py-2 text-right tabular-nums">{money(doc.subtotal)}</td>
+        <td className="px-3 py-2 text-right tabular-nums">{money(doc.tax)}</td>
+        <td className="px-3 py-2 text-right tabular-nums font-medium">{money(doc.total)}</td>
+        <td className="px-3 py-2">
+          <span className={`inline-flex items-center gap-1 text-xs font-medium ${st?.className ?? ""}`}>
+            <Icon className="h-3.5 w-3.5" /> {st?.label ?? doc.status}
+          </span>
+        </td>
+      </tr>
+      {isExpanded && (
+        <tr>
+          <td colSpan={9} className="bg-slate-50 px-6 py-2">
+            <ul className="list-disc list-inside text-xs text-slate-600 space-y-0.5">
+              {doc.messages.map((m, i) => <li key={i}>{m}</li>)}
+            </ul>
+          </td>
+        </tr>
+      )}
+    </>
+  );
+}
+
+// ── Mode Banner ─────────────────────────────────────────────────────────────
+
+function ModeBanner({ importMode, activeEffectLabels }: { importMode: ImportMode; activeEffectLabels: string[] }) {
+  if (importMode === "HISTORICAL") {
+    return (
+      <div className="flex items-start gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+        <p>Importación histórica — sin efectos operativos. Los documentos se importan solo para consulta y reportes.</p>
+      </div>
+    );
+  }
+  if (importMode === "MIGRATION") {
+    return (
+      <div className="flex items-start gap-3 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-800">
+        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+        <div>
+          <p className="font-medium">Migración con efectos operativos</p>
+          {activeEffectLabels.length > 0 ? (
+            <p className="mt-0.5">Se aplicarán: {activeEffectLabels.join(", ")}.</p>
+          ) : (
+            <p className="mt-0.5">No se seleccionaron efectos — equivale a un registro histórico.</p>
+          )}
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="flex items-start gap-3 rounded-lg border border-violet-200 bg-violet-50 px-4 py-3 text-sm text-violet-800">
+      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+      <div>
+        <p className="font-medium">Ventas nuevas — efectos completos</p>
+        <p className="mt-0.5">Cada documento creará una venta real con descuento de inventario, cobro registrado y asiento contable. Todos los productos deben existir en el catálogo. No se emiten comprobantes electrónicos.</p>
+      </div>
+    </div>
+  );
+}
+
+// ── Import History Section ──────────────────────────────────────────────────
+
+function ImportHistorySection() {
+  const [batches, setBatches] = useState<BatchEntry[]>([]);
+  const [open, setOpen] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const loaded = useRef(false);
+
+  async function fetchBatches() {
+    if (loaded.current) return;
+    setLoading(true);
+    try {
+      const res = await fetch("/api/sales-import/batches");
+      const data = await res.json();
+      if (data.ok) setBatches(data.batches);
+    } finally {
+      setLoading(false);
+      loaded.current = true;
+    }
+  }
+
+  function handleToggle() {
+    const next = !open;
+    setOpen(next);
+    if (next) fetchBatches();
+  }
+
+  async function handleDelete(batchId: string) {
+    if (!confirm("¿Eliminar este lote de importación? Las ventas importadas asociadas serán eliminadas.")) return;
+    const res = await fetch(`/api/sales-import/batches/${batchId}`, { method: "DELETE" });
+    const data = await res.json();
+    if (data.ok) {
+      setBatches((prev) => prev.filter((b) => b.id !== batchId));
+    }
+  }
+
+  return (
+    <details open={open} className="rounded-xl border border-slate-200 px-4 py-3 mt-6">
+      <summary className="cursor-pointer text-sm font-medium text-slate-600 flex items-center gap-2" onClick={(e) => { e.preventDefault(); handleToggle(); }}>
+        <History className="h-4 w-4" />
+        Historial de importaciones
+      </summary>
+      {open && (
+        <div className="pt-3">
+          {loading ? (
+            <p className="text-sm text-slate-400 py-4 text-center">Cargando...</p>
+          ) : batches.length === 0 ? (
+            <p className="text-sm text-slate-400 py-4 text-center">Sin importaciones registradas.</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b bg-slate-50 text-left text-xs font-medium uppercase tracking-wide text-slate-500">
+                    <th className="px-3 py-2">Archivo</th>
+                    <th className="px-3 py-2">Modalidad</th>
+                    <th className="px-3 py-2">Estado</th>
+                    <th className="px-3 py-2 text-right">Importados</th>
+                    <th className="px-3 py-2 text-right">Omitidos</th>
+                    <th className="px-3 py-2 text-right">Total</th>
+                    <th className="px-3 py-2">Fecha</th>
+                    <th className="px-3 py-2">Usuario</th>
+                    <th className="px-3 py-2 w-10"></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {batches.map((b) => {
+                    const sb = BATCH_STATUS_BADGES[b.status] ?? BATCH_STATUS_BADGES.UPLOADED;
+                    return (
+                      <tr key={b.id} className="border-b last:border-0">
+                        <td className="px-3 py-2 text-xs">{b.fileName}</td>
+                        <td className="px-3 py-2 text-xs">{MODE_LABELS[(b.importMode ?? "HISTORICAL") as ImportMode] ?? b.importMode}</td>
+                        <td className="px-3 py-2">
+                          <span className={`inline-flex rounded-full border px-2 py-0.5 text-xs font-medium ${sb.className}`}>{sb.label}</span>
+                        </td>
+                        <td className="px-3 py-2 text-right tabular-nums">{b.importedSales}</td>
+                        <td className="px-3 py-2 text-right tabular-nums">{b.skippedSales ?? 0}</td>
+                        <td className="px-3 py-2 text-right tabular-nums">{money(Number(b.totalAmount))}</td>
+                        <td className="px-3 py-2 text-xs whitespace-nowrap">{new Date(b.createdAt).toLocaleDateString("es-EC")}</td>
+                        <td className="px-3 py-2 text-xs">{b.createdByName}</td>
+                        <td className="px-3 py-2">
+                          {b.status === "FAILED" && (
+                            <Button variant="ghost" size="sm" className="text-red-600 hover:text-red-700 h-7 w-7 p-0" onClick={() => handleDelete(b.id)}>
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+    </details>
   );
 }
 

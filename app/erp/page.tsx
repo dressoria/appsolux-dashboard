@@ -118,7 +118,7 @@ function getErpBlockedDescription(
     return `${erpProvisioning.displayStatus}. Revisa el ultimo error o reintenta la solicitud si tienes permisos.`;
   }
   if (erpProvisioning.status === "not_configured") {
-    return "Este tenant todavia no tiene una suite dedicada solicitada. Primero solicita la activacion dedicada; Appsolux creara un job y el worker de infraestructura la preparara fuera del dashboard.";
+    return "Este tenant todavia no tiene una suite dedicada solicitada. Primero solicita la activacion dedicada; Facturom creará un job y el worker de infraestructura la preparará fuera del dashboard.";
   }
 
   return erpProvisioning.displayStatus;
@@ -135,7 +135,7 @@ export default async function ErpPage() {
             Sesion requerida
           </h1>
           <p className="text-muted-foreground">
-            Inicia sesion para ver Facturacion de Appsolux.
+            Inicia sesión para ver Facturación de Facturom.
           </p>
         </div>
       </DashboardShell>

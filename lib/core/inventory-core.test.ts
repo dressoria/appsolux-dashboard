@@ -284,9 +284,9 @@ test("W-01 – inventory-valuation engine has getValuation", () => {
   assert.ok(source.includes("export async function getValuation"));
 });
 
-test("W-02 – Valuation uses WEIGHTED_AVERAGE", () => {
+test("W-02 – Valuation labels product current cost without claiming weighted average", () => {
   const source = read("lib/core/inventory-valuation.ts");
-  assert.ok(source.includes("WEIGHTED_AVERAGE"), "Must use WEIGHTED_AVERAGE method");
+  assert.ok(source.includes('method: "CURRENT_COST"'), "Current product cost must be labelled honestly");
 });
 
 test("W-03 – Valuation page exists", () => {
@@ -397,7 +397,7 @@ test("C-01 – inventory-products engine has core functions", () => {
 // ===== PART G: POS integration =====
 
 test("G-01 – lightweight-pos uses inventory movement direction", () => {
-  const source = read("lib/core/lightweight-pos.ts");
+  const source = read("lib/core/lightweight-pos.ts") + read("lib/core/sale-inventory-reversal.ts");
   assert.ok(
     source.includes('"OUT"') && source.includes('"IN"'),
     "Must use IN/OUT direction for multi-warehouse sync",
@@ -405,7 +405,7 @@ test("G-01 – lightweight-pos uses inventory movement direction", () => {
 });
 
 test("G-02 – lightweight-pos uses inventory movement types", () => {
-  const source = read("lib/core/lightweight-pos.ts");
+  const source = read("lib/core/lightweight-pos.ts") + read("lib/core/sale-inventory-reversal.ts");
   assert.ok(
     source.includes('"SALE"') && source.includes('"SALE_RETURN"'),
     "Must use SALE and SALE_RETURN movement types",
@@ -419,7 +419,8 @@ test("G-03 – createSale creates InventoryMovement", () => {
 
 test("G-04 – cancelSale creates SALE_RETURN movement", () => {
   const source = read("lib/core/lightweight-pos.ts");
-  assert.ok(source.includes("SALE_RETURN"), "cancelSale must use SALE_RETURN movement type");
+  assert.ok(source.includes("await reverseSaleInventory("), "cancelSale must invoke the shared stock reversal");
+  assert.ok(read("lib/core/sale-inventory-reversal.ts").includes("SALE_RETURN"), "shared reversal must use SALE_RETURN movement type");
 });
 
 test("G-05 – purchase-documents creates InventoryMovement on confirm", () => {
@@ -600,13 +601,13 @@ test("SCH-02 – Schema has all new models", () => {
   }
 });
 
-test("SCH-03 – FIFO is enum-only, not implemented", () => {
+test("SCH-03 – FIFO is enum-only and valuation reports CURRENT_COST", () => {
   const schema = read("prisma/schema.prisma");
   assert.ok(schema.includes("FIFO"), "FIFO should exist as enum value");
   const valuation = read("lib/core/inventory-valuation.ts");
   assert.ok(
-    valuation.includes("WEIGHTED_AVERAGE") && !valuation.includes("case \"FIFO\""),
-    "FIFO should NOT be implemented, only WEIGHTED_AVERAGE",
+    valuation.includes('method: "CURRENT_COST"') && !valuation.includes('case "FIFO"'),
+    "FIFO remains unsupported; valuation uses current product cost",
   );
 });
 

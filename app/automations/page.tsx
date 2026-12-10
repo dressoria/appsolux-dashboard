@@ -16,7 +16,7 @@ export default async function AutomationsPage() {
             Sesion requerida
           </h1>
           <p className="text-muted-foreground">
-            Inicia sesion para ver las automatizaciones de Appsolux.
+            Inicia sesión para ver las automatizaciones de Facturom.
           </p>
         </div>
       </DashboardShell>

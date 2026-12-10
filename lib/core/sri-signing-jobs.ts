@@ -205,6 +205,36 @@ export async function markSriSigningJobSucceeded(
   });
 }
 
+export async function completeSriSigningAndTransitionDocument(
+  jobId: string,
+  params: {
+    signedXmlStorageKey: string;
+    signedXmlHash: string;
+  }
+): Promise<SriSigningJob> {
+  const prisma = getPrismaClient();
+  return prisma.$transaction(async (tx) => {
+    const job = await tx.sriSigningJob.update({
+      where: { id: jobId },
+      data: {
+        status: "SUCCEEDED",
+        finishedAt: new Date(),
+        lockedAt: null,
+        lockedBy: null,
+        signedXmlStorageKey: params.signedXmlStorageKey,
+        signedXmlHash: params.signedXmlHash,
+      },
+    });
+
+    await tx.sriDocument.update({
+      where: { id: job.documentId },
+      data: { status: "SIGNED" },
+    });
+
+    return job;
+  });
+}
+
 export async function markSriSigningJobFailed(
   jobId: string,
   params: {

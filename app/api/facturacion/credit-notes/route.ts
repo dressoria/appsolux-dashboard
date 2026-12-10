@@ -1,3 +1,4 @@
+import { hasPermission } from "@/lib/auth/permissions";
 import type { Prisma } from "@prisma/client";
 import { createSalesCreditNote, SalesDocumentError } from "@/lib/core/sales-documents";
 import { NextRequest, NextResponse } from "next/server";
@@ -85,6 +86,7 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   const { user, tenant } = await requireDashboardSession();
+  if (!hasPermission(user, "pos:cancel")) return NextResponse.json({ error: "No tiene permiso para registrar notas de crédito." }, { status: 403 });
   try {
     return NextResponse.json(await createSalesCreditNote(tenant.id, user.id, await request.json()));
   } catch (error) {

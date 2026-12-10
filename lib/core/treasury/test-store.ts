@@ -47,6 +47,7 @@ export function treasuryStore(t: TestContext, additionalTables: string[] = []) {
     "purchasePayment",
     "auditLog",
     "membership",
+    "accountingSettings", "accountingAccount", "accountingAccountMapping", "accountingPeriod", "accountingJournalEntry", "accountingJournalLine", "advanceApplication", "saleRefundObligation", "saleRefund",
     ...additionalTables,
   ];
   for (const table of tables) state[table] = [];
@@ -60,7 +61,10 @@ export function treasuryStore(t: TestContext, additionalTables: string[] = []) {
       model: target,
       rows: state[target].filter((r) => r.id === keyValue),
     });
-    if (key === "account") return one("treasuryAccount", row.accountId);
+    if (key === "account") return one(model === "accountingAccountMapping" ? "accountingAccount" : "treasuryAccount", row.accountId);
+    if (key === "accountingAccount") return one("accountingAccount", row.accountingAccountId);
+    if (key === "advance") return one("treasuryAdvance", row.advanceId);
+    if (key === "lines" && model === "accountingJournalEntry" && !Array.isArray(row.lines)) return { model: "accountingJournalLine", rows: state.accountingJournalLine.filter((line) => line.entryId === row.id), many: true };
     if (key === "sriDocument") return one("sriDocument", row.sriDocumentId);
     if (key === "cancellationRequests") return {
       model: "sriCancellationRequest",
@@ -500,6 +504,16 @@ export function treasuryStore(t: TestContext, additionalTables: string[] = []) {
         ? query.join("?")
         : (query as Prisma.Sql).sql,
       values = Array.isArray(query) ? params : (query as Prisma.Sql).values;
+    // Only the known, tenant-scoped journal sequence lock is supported here.
+    // Transactions are serialized by this adapter; PostgreSQL locking itself
+    // is exercised separately by scripts/validation/phase13-migrations.mjs.
+    if (sql.trim() === "SELECT pg_advisory_xact_lock(hashtext(?), hashtext('accounting-journal-number'))::text") {
+      if (values.length !== 1 || typeof values[0] !== "string" || !values[0]) {
+        throw new Error("Invalid tenant-scoped accounting advisory lock");
+      }
+      return [{ pg_advisory_xact_lock: "" }];
+    }
+    if (sql.trim() === "SELECT pg_advisory_xact_lock(hashtext(?), hashtext(?))::text" && values.length === 2 && values.every((v) => typeof v === "string" && v.length > 0) && /^(pos-sale:|pos-payment:|treasury:)/.test(String(values[1]))) return [{ pg_advisory_xact_lock: "" }];
     const table = sql.match(/FROM "([a-zA-Z]+)"/)?.[1];
     if (!table) throw new Error("Invalid test SQL");
     const model = table[0].toLowerCase() + table.slice(1);

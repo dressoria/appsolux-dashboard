@@ -1,4 +1,5 @@
 "use client";
+import { useFinancialRequest } from "@/lib/client/financial-request";
 
 import Link from "next/link";
 import {
@@ -211,6 +212,7 @@ export function InvoiceEditor({
   const defaultEstablishment = establishments[0] ?? null;
   const defaultIssuePoint = issuePoints.find((ip) => ip.establishmentId === defaultEstablishment?.id) ?? null;
 
+  const financialFetch = useFinancialRequest();
   const [customerId, setCustomerId] = useState(draftPayload?.customerId ?? initialCustomerId ?? "");
   const [sellerId, setSellerId] = useState(draftPayload?.sellerId ?? sellerContext.defaultSellerId);
   const [detailView, setDetailView] = useState("details");
@@ -637,7 +639,7 @@ export function InvoiceEditor({
         : paymentMethod;
       const creditPayment = payments.find((p) => p.method === "credit");
 
-      const response = await fetch("/api/basic/sales", {
+      const response = await financialFetch("/api/basic/sales", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

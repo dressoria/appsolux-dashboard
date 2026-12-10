@@ -105,14 +105,13 @@ test("dry-run valida URL y firma ZIP sin base de datos", async () => {
     Promise.resolve(
       new Response(new Uint8Array([0x50, 0x4b, 0x03, 0x04]), { status: 206 }),
     )) as typeof fetch;
-  assert.equal(
-    await validateSriTaxpayerResource(
-      {
-        province: "Napo",
-        url: "https://descargas.sri.gob.ec/download/datosAbiertos/SRI_RUC_Napo.zip",
-      },
-      fetcher,
-    ),
-    true,
+  const result = await validateSriTaxpayerResource(
+    {
+      province: "Napo",
+      url: "https://descargas.sri.gob.ec/download/datosAbiertos/SRI_RUC_Napo.zip",
+    },
+    fetcher,
   );
+  assert.ok(result, "must return metadata");
+  assert.equal(result.fileType, "ZIP");
 });

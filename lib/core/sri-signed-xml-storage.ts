@@ -1,6 +1,6 @@
 import "@/lib/security/server-only";
 
-import { readFile } from "fs/promises";
+import { readFile, writeFile, mkdir } from "fs/promises";
 import path from "path";
 
 function validateSegment(label: string, value: string) {
@@ -23,6 +23,29 @@ export function buildSignedXmlStorageKey(tenantId: string, documentId: string): 
   validateSegment("tenantId", tenantId);
   validateSegment("documentId", documentId);
   return `${tenantId}/${documentId}/signed.xml`;
+}
+
+export async function saveSignedXml(
+  tenantId: string,
+  documentId: string,
+  xmlContent: string,
+): Promise<string> {
+  const storagePath = getSignedXmlStoragePath();
+  const root = path.resolve(storagePath);
+  validateSegment("tenantId", tenantId);
+  validateSegment("documentId", documentId);
+
+  const dir = path.join(root, tenantId, documentId);
+  const filePath = path.join(dir, "signed.xml");
+
+  if (!filePath.startsWith(root + path.sep)) {
+    throw new Error("Path traversal bloqueado.");
+  }
+
+  await mkdir(dir, { recursive: true });
+  await writeFile(filePath, xmlContent, "utf8");
+
+  return buildSignedXmlStorageKey(tenantId, documentId);
 }
 
 export async function readSignedXml(storageKey: string): Promise<string> {

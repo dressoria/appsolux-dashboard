@@ -1,10 +1,11 @@
 "use client";
+import { useFinancialRequest } from "@/lib/client/financial-request";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Sparkles, Search, RefreshCw, Trash2, Save, FileText,
   Receipt, Plus, X, Eraser, Check, AlertTriangle,
-  Package, DollarSign, Loader2, ChevronDown,
+  Package, DollarSign, Loader2,
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -161,6 +162,7 @@ function saveDraftText(text: string) {
 // --------------- Main Component ---------------
 
 export function AiInvoicingClient({ hasSriConfig }: { hasSriConfig: boolean }) {
+  const financialFetch = useFinancialRequest();
   const [activeTab, setActiveTab] = useState<"by_amount" | "by_products">("by_amount");
 
   // Shared state
@@ -235,7 +237,7 @@ export function AiInvoicingClient({ hasSriConfig }: { hasSriConfig: boolean }) {
     } catch { /* ignore */ }
   }, []);
 
-  useEffect(() => { loadDrafts(); }, [loadDrafts]);
+  useEffect(() => { void Promise.resolve().then(loadDrafts); }, [loadDrafts]);
 
   // Load SRI config
   useEffect(() => {
@@ -254,7 +256,7 @@ export function AiInvoicingClient({ hasSriConfig }: { hasSriConfig: boolean }) {
   }, [hasSriConfig]);
 
   // Load saved products text
-  useEffect(() => { setProductsText(loadSavedText()); }, []);
+  useEffect(() => { void Promise.resolve(loadSavedText()).then(setProductsText); }, []);
 
   // Customer search
   const searchCustomers = useCallback(async (query: string) => {
@@ -268,7 +270,7 @@ export function AiInvoicingClient({ hasSriConfig }: { hasSriConfig: boolean }) {
 
   useEffect(() => {
     if (searchTimeout.current) clearTimeout(searchTimeout.current);
-    if (!customerQuery.trim()) { setCustomerResults([]); setShowCustomerDropdown(false); return; }
+    if (!customerQuery.trim()) return;
     searchTimeout.current = setTimeout(() => searchCustomers(customerQuery), 300);
     return () => { if (searchTimeout.current) clearTimeout(searchTimeout.current); };
   }, [customerQuery, searchCustomers]);
@@ -587,7 +589,7 @@ export function AiInvoicingClient({ hasSriConfig }: { hasSriConfig: boolean }) {
         }
       } else {
         const outputMode = action === "sri" ? "sri_invoice" : "internal_receipt";
-        const res = await fetch("/api/basic/sales", {
+        const res = await financialFetch("/api/basic/sales", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -743,7 +745,7 @@ export function AiInvoicingClient({ hasSriConfig }: { hasSriConfig: boolean }) {
               ) : (
                 <div className="relative mt-1.5">
                   <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-[#9CA3AF]" />
-                  <Input value={customerQuery} onChange={(e) => setCustomerQuery(e.target.value)} placeholder="Buscar cliente..." className="pl-9" />
+                  <Input value={customerQuery} onChange={(e) => { setCustomerQuery(e.target.value); if (!e.target.value.trim()) { setCustomerResults([]); setShowCustomerDropdown(false); } }} placeholder="Buscar cliente..." className="pl-9" />
                 </div>
               )}
               {showCustomerDropdown && customerResults.length > 0 && !selectedCustomer && (
@@ -1170,7 +1172,7 @@ function SriStatusBadge({ status }: { status: string | null }) {
 
 // --------------- DraftCard ---------------
 
-function DraftCard({ draft, isLegacy, onRegenerate, onSave, onDiscard, onInvoice, invoicingId, invoiceResult, onSriRetry, hasSriConfig }: {
+function DraftCard({ draft, isLegacy, onRegenerate, onSave, onDiscard, onInvoice, invoicingId, invoiceResult, onSriRetry }: {
   draft: Draft;
   isLegacy: boolean;
   onRegenerate: (id: string) => void;

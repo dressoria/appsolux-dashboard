@@ -1,6 +1,6 @@
 import "@/lib/security/server-only";
 import { appendMovement } from "./accounts";
-import { recordObligationPayment } from "./obligations";
+import { recordObligationPayment, undoCommercialPayment } from "./obligations";
 import {
   audit,
   financialTransaction,
@@ -13,9 +13,7 @@ import {
   amount,
   choice,
   date,
-  dec,
   id,
-  obligationState,
   text,
   TreasuryError,
 } from "./domain";
@@ -201,71 +199,10 @@ export async function transitionCheck(
       });
       if (!original)
         throw new TreasuryError("Movimiento de clearing no encontrado.");
-      let salePaymentId: string | undefined,
-        purchasePaymentId: string | undefined;
       if (check.obligationId) {
         await lockObligation(tx, actor.tenantId, check.obligationId);
-        const obligation = await tx.treasuryObligation.findFirstOrThrow({
-          where: { id: check.obligationId, tenantId: actor.tenantId },
-        });
-        const paid = obligation.paidAmount.minus(check.amount);
-        if (paid.lt(0))
-          throw new TreasuryError(
-            "Saldo de cartera inconsistente para devolver el cheque.",
-            409,
-          );
-        if (obligation.saleId) {
-          await tx.$queryRaw`SELECT "id" FROM "LightweightSale" WHERE "id"=${obligation.saleId} AND "tenantId"=${actor.tenantId} FOR UPDATE`;
-          const sale = await tx.lightweightSale.findFirstOrThrow({
-            where: { id: obligation.saleId, tenantId: actor.tenantId },
-            include: { payments: true },
-          });
-          const rawPaid = sale.payments
-            .reduce((sum, p) => sum.plus(p.amount), dec(0))
-            .minus(check.amount);
-          const payment = await tx.lightweightPayment.create({
-            data: {
-              saleId: sale.id,
-              method: "transfer",
-              amount: check.amount.negated(),
-            },
-          });
-          salePaymentId = payment.id;
-          await tx.lightweightSale.update({
-            where: { id: sale.id },
-            data: {
-              status: "open",
-              paymentStatus: rawPaid.gt(0) ? "partial" : "pending",
-            },
-          });
-          if (sale.customerId)
-            await tx.lightweightCustomer.updateMany({
-              where: { id: sale.customerId, tenantId: actor.tenantId },
-              data: { balance: { increment: check.amount } },
-            });
-        }
-        if (obligation.purchaseDocumentId) {
-          const payment = await tx.purchasePayment.create({
-            data: {
-              purchaseDocumentId: obligation.purchaseDocumentId,
-              method: "transfer",
-              amount: check.amount.negated(),
-              notes: `Devolución cheque ${check.checkNumber}: ${reason}`,
-            },
-          });
-          purchasePaymentId = payment.id;
-        }
-        await tx.treasuryObligation.update({
-          where: { id: obligation.id },
-          data: {
-            paidAmount: paid,
-            ...obligationState(
-              obligation.originalAmount,
-              paid,
-              obligation.dueDate,
-            ),
-          },
-        });
+        const obligation = await tx.treasuryObligation.findFirstOrThrow({ where: { id: check.obligationId, tenantId: actor.tenantId } });
+        await undoCommercialPayment(tx, actor, obligation, check.amount, original, new Date(), reason);
       }
       await appendMovement(tx, actor, {
         accountId: original.accountId,
@@ -278,8 +215,6 @@ export async function transitionCheck(
         sourceId: check.id,
         reversalOfId: original.id,
         obligationId: check.obligationId,
-        salePaymentId,
-        purchasePaymentId,
       });
       await tx.treasuryMovement.update({
         where: { id: original.id },

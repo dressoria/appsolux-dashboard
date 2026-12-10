@@ -29,7 +29,8 @@ export async function getClosingPreview(tenantId: string, year: number) {
       tenantId,
       accountId: { in: incomeExpenseAccounts.map((a) => a.id) },
       entry: {
-        status: "POSTED",
+        tenantId,
+        status: { in: ["POSTED", "REVERSED"] },
         date: { gte: dateFrom, lte: dateTo },
       },
     },

@@ -1,3 +1,4 @@
+import { hasPermission } from "@/lib/auth/permissions";
 import { NextRequest, NextResponse } from "next/server";
 
 import { getPrismaClient } from "@/lib/db/prisma";
@@ -35,24 +36,19 @@ export async function GET(_: NextRequest, context: Context) {
 }
 
 export async function PATCH(request: NextRequest, context: Context) {
-  const { tenant } = await requireDashboardSession();
+  const { user, tenant } = await requireDashboardSession();
+  if (!hasPermission(user, "pos:cancel")) return NextResponse.json({ error: "No tiene permiso para cancelar notas de crédito." }, { status: 403 });
   const prisma = getPrismaClient();
   const { noteId } = await context.params;
   const body = await request.json();
-
-  const note = await prisma.salesCreditNote.findFirst({
-    where: { id: noteId, tenantId: tenant.id },
+  if (body.action !== "cancel") return NextResponse.json({ error: "Acción no válida" }, { status: 400 });
+  const result = await prisma.salesCreditNote.updateMany({
+    where: { id: noteId, tenantId: tenant.id, status: { in: ["DRAFT", "REJECTED"] } },
+    data: { status: "CANCELLED" },
   });
-
-  if (!note) return NextResponse.json({ error: "Nota de crédito no encontrada" }, { status: 404 });
-
-  if (body.action === "cancel") {
-    if (note.status === "AUTHORIZED") {
-      return NextResponse.json({ error: "No se puede cancelar una NC autorizada." }, { status: 409 });
-    }
-    await prisma.salesCreditNote.update({ where: { id: noteId }, data: { status: "CANCELLED" } });
-    return NextResponse.json({ ok: true, status: "CANCELLED" });
+  if (!result.count) {
+    const note = await prisma.salesCreditNote.findFirst({ where: { id: noteId, tenantId: tenant.id }, select: { id: true } });
+    return NextResponse.json({ error: note ? "Solo se pueden cancelar notas de crédito en borrador o rechazadas." : "Nota de crédito no encontrada" }, { status: note ? 409 : 404 });
   }
-
-  return NextResponse.json({ error: "Acción no válida" }, { status: 400 });
+  return NextResponse.json({ ok: true, status: "CANCELLED" });
 }

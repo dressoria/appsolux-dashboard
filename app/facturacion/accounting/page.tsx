@@ -96,6 +96,15 @@ export default async function AccountingDashboardPage() {
                 <Link href={routes.facturacionAccountingBalanceSheet} className="block text-sm text-blue-600 hover:underline">
                   Balance general
                 </Link>
+                <Link href={routes.facturacionAccountingCashFlow} className="block text-sm text-blue-600 hover:underline">
+                  Estado de flujo de efectivo
+                </Link>
+                <Link href={routes.facturacionAccountingEquityChanges} className="block text-sm text-blue-600 hover:underline">
+                  Estado de cambios en el patrimonio
+                </Link>
+                <Link href={routes.facturacionAccountingF101} className="block text-sm text-blue-600 hover:underline">
+                  Homologación F101 — SRI
+                </Link>
               </div>
             </CardContent>
           </Card>

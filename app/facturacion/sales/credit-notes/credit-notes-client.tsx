@@ -82,6 +82,45 @@ export function CreditNotesClient() {
     fetchNotes();
   }
 
+  async function handleEmitSri(noteId: string) {
+    try {
+      const res = await fetch(`/api/facturacion/credit-notes/${noteId}/emit-sri`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+      });
+      const data = await res.json();
+      if (!res.ok) alert(data.error ?? "Error al iniciar emisión electrónica.");
+    } finally {
+      fetchNotes();
+    }
+  }
+
+  async function handleApplyEffects(noteId: string) {
+    const returnInventory = confirm("¿Se recibió la devolución física de mercadería?");
+    try {
+      const res = await fetch(`/api/facturacion/credit-notes/${noteId}/apply-effects`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ returnInventory }),
+      });
+      const data = await res.json();
+      if (!res.ok) alert(data.error ?? "Error al aplicar efectos.");
+      else if (data.alreadyApplied) alert("Los efectos ya fueron aplicados anteriormente.");
+    } finally {
+      fetchNotes();
+    }
+  }
+
+  async function handleCheckStatus(noteId: string) {
+    try {
+      const res = await fetch(`/api/facturacion/credit-notes/${noteId}/status`);
+      const data = await res.json();
+      if (data.newStatus) alert(`Estado actual: ${STATUS_LABELS[data.newStatus] ?? data.newStatus}`);
+    } finally {
+      fetchNotes();
+    }
+  }
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-end gap-3 rounded-xl border bg-slate-50 p-4">
@@ -157,9 +196,20 @@ export function CreditNotesClient() {
                     </span>
                   </td>
                   <td className="px-4 py-3">
-                    {n.status === "DRAFT" && (
-                      <Button variant="ghost" size="sm" className="text-red-600" onClick={() => handleCancel(n.id)}>Cancelar</Button>
-                    )}
+                    <div className="flex items-center gap-1">
+                      {n.status === "DRAFT" && (
+                        <>
+                          <Button variant="ghost" size="sm" className="text-blue-600" onClick={() => handleEmitSri(n.id)}>Emitir SRI</Button>
+                          <Button variant="ghost" size="sm" className="text-red-600" onClick={() => handleCancel(n.id)}>Cancelar</Button>
+                        </>
+                      )}
+                      {n.status === "AUTHORIZED" && (
+                        <Button variant="ghost" size="sm" className="text-emerald-600" onClick={() => handleApplyEffects(n.id)}>Aplicar efectos</Button>
+                      )}
+                      {n.status === "PENDING_SRI" && (
+                        <Button variant="ghost" size="sm" className="text-amber-600" onClick={() => handleCheckStatus(n.id)}>Consultar</Button>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))

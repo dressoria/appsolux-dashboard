@@ -1,4 +1,5 @@
 import "@/lib/security/server-only";
+import type { TreasuryMovement } from "@prisma/client";
 import { getPrismaClient } from "@/lib/db/prisma";
 import { getEcuadorSriDateParts } from "../sri-ecuador-date";
 import {
@@ -17,12 +18,25 @@ import {
   signed,
   total,
   TreasuryError,
+  text,
 } from "./domain";
 import { previewStatement, type ImportRow } from "./imports";
 
 function calendarDay(value: Date) {
   const p = getEcuadorSriDateParts(value);
   return Date.parse(`${p.year}-${p.month}-${p.day}T00:00:00Z`);
+}
+
+// A single actual receipt/payment may be allocated across several documents.
+// Reconcile its whole group against one bank line without fabricating receipts.
+function groupedMovements(movements: TreasuryMovement[]) {
+  const groups = new Map<string, TreasuryMovement>();
+  for (const movement of movements) {
+    const key = JSON.stringify([movement.accountId, movement.direction, movement.transferGroupId ?? movement.id]);
+    const previous = groups.get(key);
+    groups.set(key, previous ? { ...previous, amount: previous.amount.plus(movement.amount) } : { ...movement });
+  }
+  return [...groups.values()];
 }
 export function matchCandidates(
   line: {
@@ -274,7 +288,7 @@ export async function reconciliationDetail(
       ...line,
       candidates:
         line.status === "UNMATCHED"
-          ? matchCandidates(line, movements, reconciliation.dateToleranceDays)
+          ? matchCandidates(line, groupedMovements(movements), reconciliation.dateToleranceDays)
           : [],
     })),
     total: count,
@@ -311,9 +325,11 @@ export async function confirmMatch(
         statementLine: { is: null },
       },
     });
+    const group = movement?.transferGroupId ? await tx.treasuryMovement.findMany({ where: { tenantId: actor.tenantId, accountId: line.bankAccountId, transferGroupId: movement.transferGroupId, direction: movement.direction, status: "CONFIRMED" }, include: { statementLine: true } }) : [];
+    if (group.some((member) => member.statementLine)) throw new TreasuryError("La operación bancaria agrupada ya tiene una vinculación.", 409);
     if (
       !movement ||
-      !matchCandidates(line, [movement], line.reconciliation.dateToleranceDays)
+      !matchCandidates(line, group.length ? groupedMovements(group) : [movement], line.reconciliation.dateToleranceDays)
         .length
     )
       throw new TreasuryError(
@@ -385,7 +401,10 @@ export async function completeReconciliation(
       },
     });
     const internalOffsetPairs = new Set<string>();
+    const matchedMovements = await tx.treasuryMovement.findMany({ where: { tenantId: actor.tenantId, accountId: reconciliation.bankAccountId, id: { in: lines.map((line) => line.matchedMovementId).filter((id): id is string => !!id) } } });
+    const coveredGroups = new Set(matchedMovements.filter((m) => m.transferGroupId).map((m) => `${m.transferGroupId}:${m.direction}`));
     const unresolved = unmatched.filter((movement) => {
+      if (movement.transferGroupId && coveredGroups.has(`${movement.transferGroupId}:${movement.direction}`)) return false;
       if (movement.statementLine) return true;
       const other =
         movement.sourceType === "REVERSAL" &&
@@ -452,6 +471,23 @@ export async function completeReconciliation(
       result.id,
       { internalOffsetPairs: [...internalOffsetPairs] },
     );
+    return result;
+  });
+}
+
+export async function unmatchStatement(actor: Actor, input: Record<string, unknown>) {
+  const lineId = id(input.lineId), reason = text(input.reason, "Motivo de corrección")!;
+  return financialTransaction(async (tx) => {
+    const candidate = await tx.bankStatementLine.findFirst({ where: { id: lineId, tenantId: actor.tenantId } });
+    if (!candidate) throw new TreasuryError("Línea no encontrada.", 404);
+    await lock(tx, "BankReconciliation", actor.tenantId, [candidate.reconciliationId]);
+    await lock(tx, "BankStatementLine", actor.tenantId, [lineId]);
+    const line = await tx.bankStatementLine.findFirstOrThrow({ where: { id: lineId, tenantId: actor.tenantId }, include: { reconciliation: true } });
+    if (!["DRAFT", "IN_PROGRESS"].includes(line.reconciliation.status)) throw new TreasuryError("La conciliación histórica está cerrada.", 409);
+    if (!line.matchedMovementId) return line;
+    const previous = line.matchedMovementId;
+    const result = await tx.bankStatementLine.update({ where: { id: lineId, tenantId: actor.tenantId }, data: { matchedMovementId: null, status: "UNMATCHED" } });
+    await audit(tx, actor, "statement_unmatched", "BankStatementLine", lineId, { previousMovementId: previous, reason });
     return result;
   });
 }

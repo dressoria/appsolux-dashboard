@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import Link from "next/link";
 import { routes } from "@/config/routes";
+import { SriDocumentActions } from "@/components/appsolux/sri/sri-document-actions";
 
 type WithholdingDoc = {
   id: string;
@@ -14,6 +15,7 @@ type WithholdingDoc = {
   status: string;
   grandTotal: string;
   createdAt: string;
+  emailStatus: string | null;
   establishment: { code: string } | null;
   issuePoint: { code: string } | null;
   withholdingLines: Array<{ taxType: string; code: string; retainedAmount: string }>;
@@ -94,7 +96,16 @@ export function WithholdingsClient() {
                         <td className="px-4 py-3">{new Date(doc.createdAt).toLocaleDateString("es-EC")}</td>
                         <td className="px-4 py-3 text-right font-medium">${Number(doc.grandTotal).toFixed(2)}</td>
                         <td className="px-4 py-3"><span className="rounded bg-muted px-2 py-0.5 text-xs">{STATUS_LABELS[doc.status] ?? doc.status}</span></td>
-                        <td className="px-4 py-3 text-xs text-primary">Ver</td>
+                        <td className="px-4 py-3">
+                          <SriDocumentActions
+                            documentId={doc.id}
+                            status={doc.status}
+                            documentType="WITHHOLDING"
+                            emailStatus={doc.emailStatus ?? undefined}
+                            emitRoute="/api/sri/documents/from-withholding"
+                            onActionComplete={fetchDocs}
+                          />
+                        </td>
                       </tr>
                     );
                   })}

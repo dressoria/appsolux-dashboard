@@ -6,6 +6,8 @@ import { getErpnextCompanies } from "@/lib/api/erpnext/companies";
 import { getErpnextModesOfPayment } from "@/lib/api/erpnext/modes-of-payment";
 import { getErpnextWarehouses } from "@/lib/api/erpnext/warehouses";
 import { getCurrentUser } from "@/lib/auth/current-user";
+import { hasPermission } from "@/lib/auth/permissions";
+import { saleRequestKey } from "@/lib/core/sale-payment-validation";
 import { startSriFlowFromBasicSale } from "@/lib/core/basic-sales-sri";
 import { getTenantPreferredWarehouseName } from "@/lib/core/business-suite/erpnext-master-data";
 import { getErpProductPricingMap } from "@/lib/core/erp-pricing";
@@ -69,6 +71,7 @@ export async function POST(request: Request) {
     if (!user) {
       return NextResponse.json({ ok: false, message: "Sesion requerida." }, { status: 401 });
     }
+    if (!hasPermission(user, "pos:sell")) return NextResponse.json({ ok: false, message: "No tiene permiso para registrar ventas." }, { status: 403 });
 
     const tenant = await getCurrentTenant(user);
     const tenantMode = await getTenantModeState(tenant);
@@ -199,18 +202,25 @@ export async function POST(request: Request) {
     // ── CORE path (same logic as /api/basic/sales) ─────────────────────────
     const method = body.paymentMethod;
     if (!isPaymentMethod(method)) throw new Error("Metodo de pago invalido.");
+    const requestKey = saleRequestKey(body.requestKey);
+    if (!requestKey) throw new Error("Clave de operación requerida para evitar ventas duplicadas.");
 
     const outputMode = isOutputMode(body.outputMode) ? body.outputMode : "internal_receipt";
 
     const sale = await createSale({
       tenantId: tenant.id,
+      createdByUserId: user.id,
+      requestKey,
+      cashReceived: body.cashReceived === undefined ? undefined : Number(body.cashReceived),
+      referenceNumber: typeof body.referenceNumber === "string" ? body.referenceNumber : undefined,
+      voucherNumber: typeof body.voucherNumber === "string" ? body.voucherNumber : undefined,
       customerId:
         typeof body.customerId === "string" && body.customerId
           ? body.customerId
           : undefined,
       paymentMethod: method,
       paidAmount:
-        typeof body.paidAmount === "number" ? body.paidAmount : Number(body.paidAmount ?? 0),
+        typeof body.paidAmount === "number" ? body.paidAmount : body.paidAmount === undefined ? undefined : Number(body.paidAmount),
       items,
     });
 

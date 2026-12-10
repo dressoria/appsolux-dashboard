@@ -16,7 +16,7 @@ type ContactoPageProps = {
 
 const usageCases = [
   "Preguntas sobre planes y precios",
-  "Acompañamiento comercial para Pymes o Corporativo",
+  "Acompañamiento comercial para planes Negocio o Empresarial",
   "Información sobre firma electrónica",
   "Soporte previo a la compra",
   "Consultas sobre operación, documentos o flujo SRI",
@@ -24,17 +24,17 @@ const usageCases = [
 ];
 
 const intentMap = {
-  emprendedor: {
-    label: "Plan Emprendedor",
-    message: "Hola, quiero información sobre el Plan Emprendedor de Facturom.",
+  basico: {
+    label: "Plan Básico",
+    message: "Hola, quiero información sobre el Plan Básico de Facturom.",
   },
-  pymes: {
-    label: "Plan Pymes",
-    message: "Hola, quiero información sobre el Plan Pymes de Facturom.",
+  negocio: {
+    label: "Plan Negocio",
+    message: "Hola, quiero información sobre el Plan Negocio de Facturom.",
   },
-  corporativo: {
-    label: "Plan Corporativo",
-    message: "Hola, quiero información sobre el Plan Corporativo de Facturom.",
+  empresarial: {
+    label: "Plan Empresarial",
+    message: "Hola, quiero información sobre el Plan Empresarial de Facturom.",
   },
   "alto-volumen": {
     label: "una opción de alto volumen",

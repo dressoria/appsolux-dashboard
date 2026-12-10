@@ -214,7 +214,7 @@ export function ReconciliationClient({ options }: { options: Options | null }) {
                     label: "Coincidencias propuestas",
                     render: (r) =>
                       r.status === "MATCHED" ? (
-                        value(r, "matchedMovementId")
+                        <div className="space-y-2"><span>Vinculado</span>{reconciliation && !["COMPLETED", "CANCELLED"].includes(value(reconciliation, "status")) && <Button size="sm" variant="outline" disabled={busy} onClick={() => { const reason = window.prompt("Motivo para corregir la vinculación bancaria"); if (reason?.trim()) void mutate("banks/reconciliations/unmatch", { lineId: r.id, reason: reason.trim() }); }}>Corregir vinculación</Button>}</div>
                       ) : Array.isArray(r.candidates) && r.candidates.length ? (
                         <div className="grid gap-2">
                           {(r.candidates as Row[]).map((c) => (

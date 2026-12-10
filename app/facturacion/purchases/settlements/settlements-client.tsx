@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import Link from "next/link";
 import { routes } from "@/config/routes";
+import { SriDocumentActions } from "@/components/appsolux/sri/sri-document-actions";
 
 type SettlementDoc = {
   id: string;
@@ -14,6 +15,7 @@ type SettlementDoc = {
   status: string;
   grandTotal: string;
   createdAt: string;
+  emailStatus: string | null;
   establishment: { code: string } | null;
   issuePoint: { code: string } | null;
   submissionJobs: Array<{ sriAuthorizationNumber: string | null }>;
@@ -125,7 +127,16 @@ export function SettlementsClient() {
                             {STATUS_LABELS[doc.status] ?? doc.status}
                           </span>
                         </td>
-                        <td className="px-4 py-3 text-xs text-primary">Ver</td>
+                        <td className="px-4 py-3">
+                          <SriDocumentActions
+                            documentId={doc.id}
+                            status={doc.status}
+                            documentType="PURCHASE_SETTLEMENT"
+                            emailStatus={doc.emailStatus ?? undefined}
+                            emitRoute={`/api/sri/documents/from-settlement`}
+                            onActionComplete={fetchDocs}
+                          />
+                        </td>
                       </tr>
                     );
                   })}

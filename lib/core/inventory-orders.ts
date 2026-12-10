@@ -85,16 +85,34 @@ export async function createOrder(
   });
 }
 
+const VALID_ORDER_STATUSES = new Set(["DRAFT", "PENDING", "APPROVED", "PARTIAL", "RECEIVED", "CANCELLED"]);
+
+const ORDER_STATUS_TRANSITIONS: Record<string, string[]> = {
+  DRAFT: ["PENDING", "CANCELLED"],
+  PENDING: ["APPROVED", "CANCELLED"],
+  APPROVED: ["PARTIAL", "RECEIVED", "CANCELLED"],
+  PARTIAL: ["RECEIVED", "CANCELLED"],
+  RECEIVED: [],
+  CANCELLED: [],
+};
+
 export async function updateOrderStatus(
   tenantId: string,
   orderId: string,
   status: string,
 ) {
+  if (!VALID_ORDER_STATUSES.has(status)) {
+    throw new Error(`Estado de pedido inválido: ${status}`);
+  }
   const prisma = getPrismaClient();
   const order = await prisma.inventoryOrder.findFirst({
     where: { id: orderId, tenantId },
   });
   if (!order) throw new Error("Pedido no encontrado.");
+  const allowed = ORDER_STATUS_TRANSITIONS[order.status] ?? [];
+  if (!allowed.includes(status)) {
+    throw new Error(`No se puede cambiar de ${order.status} a ${status}.`);
+  }
   return prisma.inventoryOrder.update({
     where: { id: orderId },
     data: { status: status as never },

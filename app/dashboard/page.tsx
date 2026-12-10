@@ -55,7 +55,7 @@ export default async function DashboardPage() {
             Sesion requerida
           </h1>
           <p className="text-muted-foreground">
-            Inicia sesion para ver tu dashboard de Appsolux.
+            Inicia sesión para ver tu dashboard de Facturom.
           </p>
         </div>
       </DashboardShell>
@@ -102,7 +102,7 @@ export default async function DashboardPage() {
     <DashboardShell>
       <div className="space-y-6">
         <div>
-          <p className="text-sm text-muted-foreground">Appsolux</p>
+          <p className="text-sm text-muted-foreground">Facturom</p>
           <h1 className="text-3xl font-semibold tracking-tight">
             Dashboard de {tenant.name}
           </h1>
@@ -177,7 +177,7 @@ export default async function DashboardPage() {
                   ? "Sistema Dedicado en preparacion"
                   : erpProvisioning.isSimulated
                     ? "Sistema validado en simulacion"
-                    : "Estas usando Appsolux Basico"}
+                    : "Estás usando Facturom Básico"}
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -187,7 +187,7 @@ export default async function DashboardPage() {
                 : erpProvisioning.isPending
                   ? "Puedes seguir vendiendo en el modo basico mientras el worker externo prepara el Sistema Dedicado."
                   : pendingUpgrade
-                    ? "Tu solicitud de mejora esta en revision. Mientras tanto, puedes seguir operando en Appsolux Basico."
+                    ? "Tu solicitud de mejora está en revisión. Mientras tanto, puedes seguir operando en Facturom Básico."
                   : tenantMode.isFreeLike
                     ? "El modo basico incluido te permite vender, cobrar, manejar clientes, fiados, caja y stock en Core DB."
                     : "Tu plan permite Sistema Dedicado. Puedes solicitarlo y seguir usando el modo basico mientras se prepara."}
@@ -244,7 +244,7 @@ export default async function DashboardPage() {
             {pendingUpgrade ? (
               <p className="rounded-md border bg-muted/40 p-3 text-sm">
                 Solicitud en revision para plan {pendingUpgrade.requestedPlanKey}.
-                Appsolux revisara la activacion manualmente durante la beta.
+                Facturom revisará la activación manualmente durante la beta.
               </p>
             ) : null}
             {tenantMode.subscriptionStatus === "past_due" ||

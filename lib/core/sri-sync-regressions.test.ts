@@ -30,6 +30,9 @@ const database = {
     create: async ({ data }: { data: Record<string, unknown> }) => { const row = { ...data, id: `fixture-external-${importedRows.length}` }; importedRows.push(row); return { id: row.id }; },
   },
   sriDocument: { findFirst: async () => null },
+  lightweightSale: { findFirst: async () => null },
+  externalSalesDocumentItem: { createMany: async () => ({ count: 0 }) },
+  tenantSubscription: { findFirst: async () => ({ id: "sub-fixture", planId: "plan-fixture", status: "manual", plan: { key: "pro", limits: {}, features: [] } }) },
   purchaseSriCredential: { findUnique: async (args: { where: { tenantId: string } }) => { assertTenant(args); return credential; } },
   salesAutoSyncSettings: { findUnique: async () => config, update: async () => config, upsert: async () => config, updateMany: async () => ({ count: 1 }) },
   salesSriSyncJob: {

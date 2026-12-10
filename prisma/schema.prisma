@@ -248,6 +248,7 @@ enum LightweightPaymentMethod {
   credit_card
   card
   credit
+  advance
 }
 
 enum InvoiceKind {
@@ -296,12 +297,19 @@ enum LightweightStockMovementType {
   sale
   adjustment
   purchase_receipt
+  sale_return
 }
 
 enum LightweightSaleOrigin {
   NORMAL
   POS
   IMPORT
+}
+
+enum SalesImportMode {
+  HISTORICAL
+  MIGRATION
+  NEW_SALE
 }
 
 enum SalesImportBatchStatus {
@@ -485,6 +493,7 @@ enum AccountingSourceType {
   OPENING
   SALE
   SALE_CREDIT_NOTE
+  SALE_DEBIT_NOTE
   PURCHASE
   PURCHASE_CREDIT_NOTE
   WITHHOLDING_EMITTED
@@ -495,6 +504,7 @@ enum AccountingSourceType {
   CUSTOMER_ADVANCE
   SUPPLIER_ADVANCE
   INVENTORY_ADJUSTMENT
+  CREDIT_NOTE
   COGS
   CLOSING
   REVERSAL
@@ -557,6 +567,11 @@ enum AccountingAccountMappingKey {
   CLOSING_PROFIT_LOSS
   CLOSING_CURRENT_RESULT
   CARD_CLEARING
+  TREASURY_CASH_DIFFERENCE_GAIN
+  TREASURY_CASH_DIFFERENCE_LOSS
+  TREASURY_BANK_FEES
+  TREASURY_OTHER_INCOME
+  TREASURY_OTHER_EXPENSE
 }
 
 enum LightweightProformaStatus {
@@ -596,6 +611,9 @@ enum SriDocumentSourceType {
   MANUAL
   PURCHASE_WITHHOLDING
   PURCHASE_SETTLEMENT
+  SALES_CREDIT_NOTE
+  SALES_DEBIT_NOTE
+  REFERRAL_GUIDE
 }
 
 enum SriDocumentStatus {
@@ -1336,6 +1354,9 @@ model LightweightSale {
   importBatchId     String?
   establishmentId   String?
   issuePointId      String?
+  canceledAt        DateTime?
+  cancelReason      String?
+  canceledByUserId  String?
   createdAt         DateTime                 @default(now())
   updatedAt         DateTime                 @updatedAt
 
@@ -1346,6 +1367,7 @@ model LightweightSale {
   importBatch              SalesImportBatch?     @relation(fields: [importBatchId], references: [id], onDelete: SetNull)
   treasuryObligation       TreasuryObligation?
   treasuryCardTransactions CardTransaction[]
+  refundObligation         SaleRefundObligation?
 
   @@unique([id, tenantId])
   @@index([tenantId])
@@ -1388,10 +1410,16 @@ model LightweightPayment {
   voucherNumber     String?
   dueDate           DateTime?
   createdAt         DateTime                 @default(now())
+  reversedAt        DateTime?
+  reversedByUserId  String?
+  reversalReason    String?
 
   sale             LightweightSale   @relation(fields: [saleId], references: [id], onDelete: Cascade)
   treasuryMovement TreasuryMovement?
+  refunds          SaleRefund[]
+  advanceApplication AdvanceApplication? @relation("SaleAdvanceApplication")
 
+  @@unique([id, saleId])
   @@index([saleId])
   @@index([method])
 }
@@ -1815,6 +1843,10 @@ model SriDocument {
   sriPaymentCode             String?
   commercialPaymentMethod    String?
   issuedAt                   DateTime?
+  emailStatus                String                                 @default("PENDING")
+  emailSentAt                DateTime?
+  emailError                 String?
+  emailAttempts              Int                                    @default(0)
   createdAt                  DateTime                               @default(now())
   updatedAt                  DateTime                               @updatedAt
 
@@ -1836,6 +1868,7 @@ model SriDocument {
   @@index([establishmentId])
   @@index([issuePointId])
   @@index([createdAt])
+  @@index([emailStatus, status])
 }
 
 model SriSigningJob {
@@ -2139,13 +2172,17 @@ model SalesImportBatch {
   createdByUserId String
   fileName        String
   sourceType      String                 @default("XLSX")
+  importMode      SalesImportMode        @default(HISTORICAL)
   status          SalesImportBatchStatus @default(UPLOADED)
+  warehouseId     String?
   totalDocuments  Int                    @default(0)
   totalRows       Int                    @default(0)
   validRows       Int                    @default(0)
   warningRows     Int                    @default(0)
   errorRows       Int                    @default(0)
   importedSales   Int                    @default(0)
+  skippedSales    Int                    @default(0)
+  errorMessages   Json?
   totalAmount     Decimal                @default(0) @db.Decimal(12, 2)
   createdAt       DateTime               @default(now())
   completedAt     DateTime?
@@ -2269,9 +2306,13 @@ model PurchasePayment {
   paidAt             DateTime @default(now())
   notes              String?
   createdAt          DateTime @default(now())
+  reversedAt         DateTime?
+  reversedByUserId   String?
+  reversalReason     String?
 
   purchaseDocument PurchaseDocument  @relation(fields: [purchaseDocumentId], references: [id], onDelete: Cascade)
   treasuryMovement TreasuryMovement?
+  advanceApplication AdvanceApplication? @relation("PurchaseAdvanceApplication")
 
   @@index([purchaseDocumentId])
 }
@@ -2555,6 +2596,9 @@ enum TreasuryMovementType {
   CHECK_DEPOSIT
   CHECK_CLEARED
   CHECK_BOUNCED
+  CREDIT_NOTE_REFUND
+  SALE_REFUND
+  BANK_FEE
   ADJUSTMENT
   OTHER
 }
@@ -2567,6 +2611,7 @@ enum TreasuryMovementStatus {
 }
 
 enum TreasurySourceType {
+  SALE_REFUND
   MANUAL
   SALE_PAYMENT
   PURCHASE_PAYMENT
@@ -2651,6 +2696,7 @@ model TreasuryAccount {
   type                    TreasuryAccountType
   name                    String
   code                    String?
+  accountingAccountId     String?
   active                  Boolean              @default(true)
   currency                String               @default("USD")
   defaultAccount          Boolean              @default(false)
@@ -2670,6 +2716,7 @@ model TreasuryAccount {
   createdAt               DateTime             @default(now())
   updatedAt               DateTime             @updatedAt
   tenant                  Tenant               @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  accountingAccount       AccountingAccount? @relation(fields: [accountingAccountId, tenantId], references: [id, tenantId], onDelete: Restrict)
   settlementBank          TreasuryAccount?     @relation("SettlementBank", fields: [settlementBankAccountId, tenantId], references: [id, tenantId], onDelete: Restrict)
   cardChannels            TreasuryAccount[]    @relation("SettlementBank")
   movements               TreasuryMovement[]
@@ -2702,6 +2749,7 @@ model CashSession {
   cashAccount           TreasuryAccount    @relation(fields: [cashAccountId, tenantId], references: [id, tenantId], onDelete: Restrict)
   cashClosing           CashClosing?       @relation(fields: [cashClosingId], references: [id], onDelete: Restrict)
   movements             TreasuryMovement[]
+  originalSaleRefunds    SaleRefund[]
 
   @@unique([id, tenantId])
   @@index([tenantId, cashAccountId, status])
@@ -2781,6 +2829,8 @@ model TreasuryMovement {
   reversalOf         TreasuryMovement?         @relation("MovementReversal", fields: [reversalOfId, tenantId], references: [id, tenantId], onDelete: Restrict)
   reversal           TreasuryMovement?         @relation("MovementReversal")
   statementLine      BankStatementLine?
+  originalRefunds    SaleRefund[] @relation("RefundOriginalMovement")
+  saleRefund         SaleRefund? @relation("RefundMovement")
 
   @@unique([reversalOfId, tenantId])
   @@unique([id, tenantId])
@@ -2903,6 +2953,13 @@ model AdvanceApplication {
   requestKey      String
   createdByUserId String
   createdAt       DateTime           @default(now())
+  salePaymentId   String? @unique
+  purchasePaymentId String? @unique
+  reversedAt      DateTime?
+  reversedByUserId String?
+  reversalReason  String?
+  salePayment     LightweightPayment? @relation("SaleAdvanceApplication", fields: [salePaymentId], references: [id], onDelete: Restrict)
+  purchasePayment PurchasePayment? @relation("PurchaseAdvanceApplication", fields: [purchasePaymentId], references: [id], onDelete: Restrict)
   advance         TreasuryAdvance    @relation(fields: [advanceId, tenantId], references: [id, tenantId], onDelete: Restrict)
   obligation      TreasuryObligation @relation(fields: [obligationId, tenantId], references: [id, tenantId], onDelete: Restrict)
 
@@ -2947,6 +3004,7 @@ model AccountingPlan {
   description     String?
   status          AccountingPlanStatus @default(DRAFT)
   source          String?
+  version         String?
   createdByUserId String
   createdAt       DateTime             @default(now())
   updatedAt       DateTime             @updatedAt
@@ -2973,6 +3031,8 @@ model AccountingAccount {
   active        Boolean                 @default(true)
   systemLocked  Boolean                 @default(false)
   f101Code      String?
+  superciaCode  String?
+  origin        String?
   createdAt     DateTime                @default(now())
   updatedAt     DateTime                @updatedAt
 
@@ -2992,7 +3052,9 @@ model AccountingAccount {
   productInventoryAccounts LightweightProduct[]           @relation("ProductInventoryAccount")
   productCogsAccounts      LightweightProduct[]           @relation("ProductCogsAccount")
   productPurchaseAccounts  LightweightProduct[]           @relation("ProductPurchaseAccount")
+  treasuryAccounts         TreasuryAccount[]
 
+  @@unique([id, tenantId])
   @@unique([tenantId, planId, code])
   @@index([tenantId])
   @@index([planId])
@@ -3705,6 +3767,9 @@ model SalesCreditNote {
   total                  Decimal          @default(0) @db.Decimal(12, 2)
   customerSnapshot       Json?
   sourceDocumentSnapshot Json?
+  effectsApplied         Boolean          @default(false)
+  effectsAppliedAt       DateTime?
+  effectsAppliedByUserId String?
   createdByUserId        String
   createdAt              DateTime         @default(now())
   updatedAt              DateTime         @updatedAt
@@ -3756,6 +3821,9 @@ model SalesDebitNote {
   tax                    Decimal         @default(0) @db.Decimal(12, 2)
   customerSnapshot       Json?
   sourceDocumentSnapshot Json?
+  effectsApplied         Boolean         @default(false)
+  effectsAppliedAt       DateTime?
+  effectsAppliedByUserId String?
   createdByUserId        String
   createdAt              DateTime        @default(now())
   updatedAt              DateTime        @updatedAt
@@ -3808,6 +3876,9 @@ model ExternalSalesDocument {
   total                      Decimal                     @db.Decimal(12, 2)
   observation                String?
   status                     SalesExternalDocumentStatus @default(IMPORTED)
+  importMode                 SalesImportMode             @default(HISTORICAL)
+  effectsApplied             Boolean                     @default(false)
+  linkedSaleId               String?
   rawPayload                 Json?
   importBatchId              String?
   createdByUserId            String?
@@ -4134,4 +4205,56 @@ model LegalAcceptanceTechnicalEvidence {
   acceptance   LegalAcceptance @relation(fields: [acceptanceId], references: [id], onDelete: Restrict)
 
   @@index([expiresAt])
+}
+
+// Operational refund debt: no money leaves until a SaleRefund is recorded.
+model SaleRefundObligation {
+  id                String @id @default(cuid())
+  tenantId          String
+  saleId            String @unique
+  collectedAmount   Decimal @db.Decimal(14, 2)
+  liabilityAccountId String?
+  recognitionJournalEntryId String? @unique
+  refundedAmount    Decimal @default(0) @db.Decimal(14, 2)
+  createdByUserId    String
+  createdAt         DateTime @default(now())
+  sale              LightweightSale @relation(fields: [saleId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  refunds           SaleRefund[]
+
+  @@unique([id, tenantId, saleId])
+  @@unique([saleId, tenantId])
+  @@unique([id, tenantId])
+  @@index([tenantId])
+}
+
+model SaleRefund {
+  id                 String @id @default(cuid())
+  tenantId           String
+  obligationId       String
+  saleId             String
+  salePaymentId      String
+  originalMovementId String?
+  originalSessionId  String?
+  movementId         String @unique
+  journalEntryId     String @unique
+  amount             Decimal @db.Decimal(14, 2)
+  method             String
+  reference          String
+  paidAt             DateTime
+  recordedAt         DateTime @default(now())
+  responsibleUserId  String
+  evidence           String
+  requestKey         String
+  requestFingerprint String
+  obligation         SaleRefundObligation @relation(fields: [obligationId, tenantId, saleId], references: [id, tenantId, saleId], onDelete: Restrict)
+  payment            LightweightPayment @relation(fields: [salePaymentId, saleId], references: [id, saleId], onDelete: Restrict)
+  originalSession    CashSession? @relation(fields: [originalSessionId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  originalMovement   TreasuryMovement? @relation("RefundOriginalMovement", fields: [originalMovementId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  movement           TreasuryMovement @relation("RefundMovement", fields: [movementId, tenantId], references: [id, tenantId], onDelete: Restrict)
+
+  @@unique([movementId, tenantId])
+  @@unique([tenantId, requestKey])
+  @@unique([tenantId, method, reference])
+  @@index([tenantId, obligationId])
+  @@index([salePaymentId])
 }

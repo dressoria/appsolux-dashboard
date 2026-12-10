@@ -189,6 +189,8 @@ export function buildSidebarNavigation(
             link("Estado de resultados", routes.facturacionAccountingIncomeStatement),
             link("Balance general", routes.facturacionAccountingBalanceSheet),
             link("Balance de comprobación", routes.facturacionAccountingTrialBalance),
+            link("Flujo de efectivo", routes.facturacionAccountingCashFlow),
+            link("Cambios en patrimonio", routes.facturacionAccountingEquityChanges),
           ],
         },
       ],

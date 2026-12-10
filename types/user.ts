@@ -19,6 +19,7 @@ export type AppsoluxPermission =
   | "erp:manage"
   | "pos:read"
   | "pos:sell"
+  | "pos:cancel"
   | "reports:read"
   | "settings:read"
   | "settings:manage"

@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import Link from "next/link";
 import { SalesSyncProgressCard } from "@/components/appsolux/sri-tax/sync-progress-card";
+import { SyncJobDocuments } from "./sync-job-documents";
 
 type SyncJob = {
   id: string;
@@ -73,6 +74,7 @@ export function SyncHistoryClient() {
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [viewingJobId, setViewingJobId] = useState<string | null>(null);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const fetchJobs = useCallback((p: number, signal?: AbortSignal) => {
@@ -264,7 +266,13 @@ export function SyncHistoryClient() {
                         <td className="px-3 py-2 text-center text-emerald-600 font-medium">{job.documentsImported}</td>
                         <td className="px-3 py-2 text-center text-muted-foreground">{job.documentsSkipped}</td>
                         <td className="px-3 py-2 text-center text-amber-700">{job.documentsRejected}</td>
-                        <td className="px-3 py-2 space-y-2">{job.resumable && !activeJob && <Button size="sm" variant="outline" disabled={triggeringSync} onClick={() => triggerHistoricalSync(job.id)}>Reanudar</Button>}
+                        <td className="px-3 py-2 space-y-2">
+                          {job.type === "SYNC_ISSUED_DOCUMENTS" && job.documentsFound > 0 && (
+                            <Button size="sm" variant="outline" onClick={() => setViewingJobId(viewingJobId === job.id ? null : job.id)}>
+                              {viewingJobId === job.id ? "Ocultar" : "Ver documentos"}
+                            </Button>
+                          )}
+                          {job.resumable && !activeJob && <Button size="sm" variant="outline" disabled={triggeringSync} onClick={() => triggerHistoricalSync(job.id)}>Reanudar</Button>}
                           {(job.errorMessage || job.attemptHistory?.length) ? <details className="max-w-xs text-xs"><summary className="cursor-pointer text-blue-700">Ver detalles</summary><p className="mt-2 break-words">{job.errorCode} {job.errorMessage}</p>{job.attemptHistory?.map((attempt, index) => <p key={index} className="mt-2 break-words">{attempt.resumedAt ?? attempt.finishedAt} · {attempt.event} · {attempt.errorCode} {attempt.errorMessage}</p>)}</details> : null}
                         </td>
                         <td className="px-3 py-2 text-center text-red-600">{job.documentsFailed}</td>
@@ -295,6 +303,13 @@ export function SyncHistoryClient() {
         </CardContent>
       </Card>
 
+      {viewingJobId && (
+        <Card>
+          <CardContent className="pt-6">
+            <SyncJobDocuments jobId={viewingJobId} onClose={() => setViewingJobId(null)} />
+          </CardContent>
+        </Card>
+      )}
 
     </div>
   );

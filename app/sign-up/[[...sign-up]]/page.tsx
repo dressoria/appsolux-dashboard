@@ -6,7 +6,7 @@ import { FacturomBrand } from "@/components/public/facturom-brand";
 const benefits = [
   "Factura, vende y controla tu negocio desde un solo lugar.",
   "Documentos SRI, POS, inventario y clientes conectados en Facturom.",
-  "Primeros 3 meses gratis para empezar.",
+  "Prueba gratuita para empezar sin compromiso.",
   "Ruta clara para pasar a planes pagados cuando tu negocio crece.",
 ];
 

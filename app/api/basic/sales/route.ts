@@ -2,6 +2,8 @@ import { LightweightPaymentMethod } from "@prisma/client";
 import { NextResponse } from "next/server";
 
 import { getCurrentUser } from "@/lib/auth/current-user";
+import { hasPermission } from "@/lib/auth/permissions";
+import { saleRequestKey } from "@/lib/core/sale-payment-validation";
 import { startSriFlowFromBasicSale, validateSriPrerequisites } from "@/lib/core/basic-sales-sri";
 import { createSale, listSales } from "@/lib/core/lightweight-pos";
 import { getCurrentTenant } from "@/lib/tenant/current-tenant";
@@ -84,9 +86,13 @@ export async function POST(request: Request) {
       );
     }
 
+    if (!hasPermission(user, "pos:sell")) return NextResponse.json({ ok: false, message: "No tiene permiso para registrar ventas." }, { status: 403 });
+
     const tenant = await getCurrentTenant(user);
     const body = (await request.json()) as Record<string, unknown>;
     const method = body.paymentMethod;
+    const requestKey = saleRequestKey(body.requestKey);
+    if (!requestKey) throw new Error("Clave de operación requerida para evitar ventas duplicadas.");
 
     if (!isPaymentMethod(method)) {
       throw new Error("Metodo de pago invalido.");
@@ -97,15 +103,17 @@ export async function POST(request: Request) {
       : "internal_receipt";
 
     const payments = Array.isArray(body.payments)
-      ? (body.payments as Array<Record<string, unknown>>).map((p) => ({
-          method: isPaymentMethod(p.method) ? p.method : ("cash" as LightweightPaymentMethod),
+      ? (body.payments as Array<Record<string, unknown>>).map((p) => {
+          if (!p || !isPaymentMethod(p.method)) throw new Error("Método de pago combinado inválido.");
+          return ({
+          method: p.method,
           amount: typeof p.amount === "number" ? p.amount : Number(p.amount ?? 0),
           treasuryAccountId: typeof p.treasuryAccountId === "string" ? p.treasuryAccountId : undefined,
           referenceNumber: typeof p.referenceNumber === "string" ? p.referenceNumber : undefined,
           batchNumber: typeof p.batchNumber === "string" ? p.batchNumber : undefined,
           voucherNumber: typeof p.voucherNumber === "string" ? p.voucherNumber : undefined,
           dueDate: typeof p.dueDate === "string" ? p.dueDate : undefined,
-        }))
+        }); })
       : undefined;
 
     if (outputMode === "sri_invoice") {
@@ -135,6 +143,11 @@ export async function POST(request: Request) {
     const sale = await createSale({
       tenantId: tenant.id,
       createdByUserId: user.id,
+      requestKey,
+      cashReceived: body.cashReceived === undefined ? undefined : Number(body.cashReceived),
+      referenceNumber: typeof body.referenceNumber === "string" ? body.referenceNumber : undefined,
+      voucherNumber: typeof body.voucherNumber === "string" ? body.voucherNumber : undefined,
+      batchNumber: typeof body.batchNumber === "string" ? body.batchNumber : undefined,
       treasuryAccountId: typeof body.treasuryAccountId === "string" ? body.treasuryAccountId : undefined,
       customerId:
         typeof body.customerId === "string" && body.customerId
@@ -152,7 +165,7 @@ export async function POST(request: Request) {
       paidAmount:
         typeof body.paidAmount === "number"
           ? body.paidAmount
-          : Number(body.paidAmount ?? 0),
+          : body.paidAmount === undefined ? undefined : Number(body.paidAmount),
       sriPaymentCode:
         typeof body.sriPaymentCode === "string"
           ? body.sriPaymentCode

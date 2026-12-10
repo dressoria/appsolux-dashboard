@@ -52,6 +52,15 @@ export async function GET(request: NextRequest) {
     prisma.salesDebitNote.count({ where: where }),
   ]);
 
+  const sriDocIds = notes.map((n) => n.sriDocumentId).filter(Boolean) as string[];
+  const sriDocs = sriDocIds.length > 0
+    ? await prisma.sriDocument.findMany({
+        where: { id: { in: sriDocIds } },
+        select: { id: true, status: true, emailStatus: true },
+      })
+    : [];
+  const sriDocMap = new Map(sriDocs.map((d) => [d.id, d]));
+
   return NextResponse.json({
     ok: true,
     notes: notes.map((n) => {
@@ -60,6 +69,7 @@ export async function GET(request: NextRequest) {
       const srcNum = src.sequentialNumber
         ? `${src.establishment?.code ?? "???"}-${src.issuePoint?.code ?? "???"}-${String(src.sequentialNumber).padStart(9, "0")}`
         : null;
+      const sriDoc = n.sriDocumentId ? sriDocMap.get(n.sriDocumentId) : null;
       return {
         id: n.id,
         number: n.number,
@@ -69,6 +79,9 @@ export async function GET(request: NextRequest) {
         total: n.total.toString(),
         status: n.status,
         sourceInvoiceNumber: srcNum,
+        sriDocumentId: n.sriDocumentId ?? null,
+        sriStatus: sriDoc?.status ?? null,
+        sriEmailStatus: sriDoc?.emailStatus ?? null,
       };
     }),
     total,

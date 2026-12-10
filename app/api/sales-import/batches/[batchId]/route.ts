@@ -1,18 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
 
-import { getCurrentUser } from "@/lib/auth/current-user";
-import { getCurrentTenant } from "@/lib/tenant/current-tenant";
+import { hasPermission } from "@/lib/auth/permissions";
+import { requireDashboardSession } from "@/lib/core/require-dashboard-session";
 import { deleteImportBatch } from "@/lib/core/sales-import";
 
 type RouteParams = { params: Promise<{ batchId: string }> };
 
 export async function DELETE(_req: NextRequest, { params }: RouteParams) {
-  const user = await getCurrentUser();
-  if (!user) {
-    return NextResponse.json({ ok: false, error: "Sesión requerida." }, { status: 401 });
+  const { user, tenant } = await requireDashboardSession();
+
+  if (!hasPermission(user, "erp:manage")) {
+    return NextResponse.json({ ok: false, error: "No tiene permisos para eliminar importaciones." }, { status: 403 });
   }
 
-  const tenant = await getCurrentTenant(user);
   const { batchId } = await params;
 
   try {

@@ -4,10 +4,12 @@ import { getCurrentTenant } from "@/lib/tenant/current-tenant";
 import { getPrismaClient } from "@/lib/db/prisma";
 import { formatSequentialNumber } from "@/lib/core/sri";
 import { generateRidePdfFromAuthorizedXml } from "@/lib/core/sri-ride-generator";
+import { generateGenericRidePdf } from "@/lib/core/sri-ride-generator-generic";
 import type { RideLogoInput } from "@/lib/core/sri-ride-generator";
 import { saveRidePdf } from "@/lib/core/sri-ride-storage";
 import { readAuthorizedXml } from "@/lib/core/sri-authorized-xml-storage";
 import { parseAuthorizedSriInvoiceXml } from "@/lib/core/sri-authorized-xml-parser";
+import { parseAuthorizedSriDocumentGeneric } from "@/lib/core/sri-authorized-xml-parser-generic";
 import { readLogo } from "@/lib/core/logo-storage";
 
 type Props = { params: Promise<{ documentId: string }> };
@@ -26,7 +28,6 @@ export async function GET(_req: Request, { params }: Props) {
     include: {
       establishment: true,
       issuePoint: true,
-      lines: { orderBy: { createdAt: "asc" } },
     },
   });
 
@@ -90,8 +91,13 @@ export async function GET(_req: Request, { params }: Props) {
 
   let pdfBuffer: Buffer;
   try {
-    const parsedInvoice = parseAuthorizedSriInvoiceXml(authorizedXml);
-    pdfBuffer = await generateRidePdfFromAuthorizedXml(parsedInvoice, logo);
+    if (doc.documentType === "INVOICE") {
+      const parsedInvoice = parseAuthorizedSriInvoiceXml(authorizedXml);
+      pdfBuffer = await generateRidePdfFromAuthorizedXml(parsedInvoice, logo);
+    } else {
+      const parsedGeneric = parseAuthorizedSriDocumentGeneric(authorizedXml);
+      pdfBuffer = await generateGenericRidePdf(parsedGeneric, logo);
+    }
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Error generando PDF.";
     return NextResponse.json({ error: msg }, { status: 500 });
@@ -111,16 +117,26 @@ export async function GET(_req: Request, { params }: Props) {
 }
 
 function buildFilename(doc: {
+  documentType: string;
   establishment: { code: string };
   issuePoint: { code: string };
   sequentialNumber: number | null;
   accessKey: string | null;
 }): string {
+  const TYPE_PREFIX: Record<string, string> = {
+    INVOICE: "ride-factura",
+    CREDIT_NOTE: "ride-nc",
+    DEBIT_NOTE: "ride-nd",
+    PURCHASE_SETTLEMENT: "ride-liq",
+    WITHHOLDING: "ride-ret",
+    REFERRAL_GUIDE: "ride-guia",
+  };
+  const prefix = TYPE_PREFIX[doc.documentType] ?? "ride";
   if (doc.sequentialNumber != null) {
     const num = `${doc.establishment.code}-${doc.issuePoint.code}-${formatSequentialNumber(doc.sequentialNumber)}`;
-    return `ride-${num}.pdf`;
+    return `${prefix}-${num}.pdf`;
   }
-  return `ride-${doc.accessKey ?? "pdf"}.pdf`;
+  return `${prefix}-${doc.accessKey ?? "pdf"}.pdf`;
 }
 
 function pdfResponse(buffer: Buffer, filename: string): Response {

@@ -30,6 +30,7 @@ const catalog = (rows: Record<string, unknown>[]) => ({
 });
 const db: Record<string, unknown> & { $transaction: <T>(operation: (client: typeof db) => Promise<T>) => Promise<T> } = {
   lightweightProduct: {
+    count: async ({ where }: { where: Record<string, unknown> }) => products.filter((row) => matches(row, where)).length,
     findFirst: async ({ where }: { where: Record<string, unknown> }) => products.find((row) => matches(row, where)) ?? null,
     findMany: async ({ where }: { where: Record<string, unknown> }) => products.filter((row) => matches(row, where)),
     create: async ({ data }: { data: Record<string, unknown> }) => {

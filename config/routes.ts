@@ -179,7 +179,10 @@ export const routes = {
   facturacionAccountingTaxCodes: "/facturacion/accounting/tax-codes",
   facturacionAccountingCostsExpenses: "/facturacion/accounting/costs-expenses",
   facturacionAccountingCostCenters: "/facturacion/accounting/cost-centers",
+  facturacionAccountingCashFlow: "/facturacion/accounting/cash-flow",
+  facturacionAccountingEquityChanges: "/facturacion/accounting/equity-changes",
   facturacionAccountingPeriods: "/facturacion/accounting/periods",
+  facturacionAccountingF101: "/facturacion/accounting/f101",
 
   basic: "/basic",
   basicProducts: "/basic/products",

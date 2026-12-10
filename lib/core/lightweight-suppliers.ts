@@ -190,6 +190,26 @@ export async function updateSupplier(
   });
 }
 
+export async function deactivateSupplier(tenantId: string, supplierId: string) {
+  await requireTenantOperationalAccess(tenantId);
+  const prisma = getPrismaClient();
+  const supplier = await prisma.lightweightSupplier.findFirst({
+    where: { id: supplierId, tenantId },
+  });
+  if (!supplier) throw new Error("Proveedor no encontrado.");
+  if (!supplier.isActive) throw new Error("El proveedor ya está inactivo.");
+  const activeDocs = await prisma.purchaseDocument.count({
+    where: { supplierId, tenantId, status: { in: ["REGISTERED", "AUTHORIZED"] } },
+  });
+  if (activeDocs > 0) {
+    throw new Error("No se puede desactivar un proveedor con documentos de compra activos.");
+  }
+  return prisma.lightweightSupplier.update({
+    where: { id: supplierId },
+    data: { isActive: false },
+  });
+}
+
 export async function listSuppliers(tenantId: string, search?: string) {
   const query = search?.trim();
   return getPrismaClient().lightweightSupplier.findMany({

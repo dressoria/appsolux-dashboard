@@ -72,43 +72,33 @@ const modules = [
 
 const plans = [
   {
-    name: "Gratis",
-    price: "$0",
-    period: "/ 3 meses",
-    summary: "Para empezar a operar y conocer Facturom.",
-    features: ["20 documentos", "Plataforma web", "Clientes y productos"],
+    name: "Básico",
+    price: "$69",
+    period: "/ año",
+    summary: "Facturación electrónica y POS para empezar a operar.",
+    features: ["Documentos ilimitados", "POS y caja básica", "Clientes y productos"],
     cta: "Comenzar gratis",
     href: "/sign-up",
     featured: false,
   },
   {
-    name: "Emprendedor",
-    price: "$8.92",
-    period: "+ IVA / año",
-    summary: "Para negocios que ya emiten comprobantes con frecuencia.",
-    features: ["100 documentos", "Recibos y proformas", "Soporte por WhatsApp"],
-    cta: "Solicitar Emprendedor",
-    href: "/contacto?plan=emprendedor",
-    featured: false,
-  },
-  {
-    name: "Pymes",
-    price: "$26.78",
-    period: "+ IVA / año",
-    summary: "Para equipos en crecimiento que necesitan más control.",
-    features: ["350 documentos", "Multiusuario", "Importa documentos"],
-    cta: "Solicitar Pymes",
-    href: "/contacto?plan=pymes",
+    name: "Negocio",
+    price: "$129",
+    period: "/ año",
+    summary: "Inventario, compras, proveedores y tesorería para crecer.",
+    features: ["Todo lo de Básico", "Inventario y compras", "5 usuarios"],
+    cta: "Elegir Negocio",
+    href: "/precios",
     featured: true,
   },
   {
-    name: "Corporativo",
-    price: "$44.64",
-    period: "+ IVA / año",
-    summary: "Para operación más exigente y acompañamiento comercial.",
-    features: ["700 documentos", "ATS", "Asesor personal"],
-    cta: "Hablar con asesor",
-    href: "/contacto?plan=corporativo",
+    name: "Empresarial",
+    price: "$299",
+    period: "/ año",
+    summary: "Contabilidad, reportes avanzados y control completo.",
+    features: ["Todo lo de Negocio", "Contabilidad NIIF", "100 usuarios"],
+    cta: "Elegir Empresarial",
+    href: "/precios",
     featured: false,
   },
 ];
@@ -311,7 +301,7 @@ function PlansSection() {
           </p>
         </div>
 
-        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-3">
           {plans.map((plan) => (
             <div
               key={plan.name}

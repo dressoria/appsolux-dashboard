@@ -17,7 +17,7 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
   const body = await req.json();
   if (body.action === "confirm") {
     try {
-      await confirmPurchaseReceipt(tenant.id, receiptId);
+      await confirmPurchaseReceipt(tenant.id, receiptId, user.id);
       return NextResponse.json({ ok: true });
     } catch (err) {
       return NextResponse.json(

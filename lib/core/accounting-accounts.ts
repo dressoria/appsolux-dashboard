@@ -87,12 +87,35 @@ export async function updateAccount(
 export async function deactivateAccount(tenantId: string, accountId: string) {
   const prisma = getPrismaClient();
 
+  const account = await prisma.accountingAccount.findFirst({
+    where: { id: accountId, tenantId },
+    select: { id: true, systemLocked: true },
+  });
+  if (!account) throw new Error("Cuenta no encontrada");
+  if (account.systemLocked) throw new Error("Esta cuenta está bloqueada por el sistema y no se puede desactivar");
+
   const hasLines = await prisma.accountingJournalLine.findFirst({
     where: { accountId, tenantId },
     select: { id: true },
   });
   if (hasLines) {
     throw new Error("No se puede desactivar una cuenta con movimientos contables");
+  }
+
+  const hasActiveChildren = await prisma.accountingAccount.findFirst({
+    where: { parentId: accountId, tenantId, active: true },
+    select: { id: true },
+  });
+  if (hasActiveChildren) {
+    throw new Error("No se puede desactivar una cuenta que tiene subcuentas activas");
+  }
+
+  const hasMappings = await prisma.accountingAccountMapping.findFirst({
+    where: { accountId, tenantId },
+    select: { id: true },
+  });
+  if (hasMappings) {
+    throw new Error("No se puede desactivar una cuenta que está asignada como parámetro contable");
   }
 
   return prisma.accountingAccount.update({

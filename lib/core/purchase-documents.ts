@@ -1,13 +1,15 @@
 import { prepareTreasuryIntegration, integratePurchase, cancelTreasurySource } from "@/lib/core/treasury/integration";
 import "@/lib/security/server-only";
 import { getPrismaClient } from "@/lib/db/prisma";
-import { Prisma } from "@prisma/client";
+import { Decimal } from "@prisma/client/runtime/library";
 import type {
   PurchaseDocumentType,
   PurchaseDocumentStatus,
   PurchaseDocumentOrigin,
   DeductibilityStatus,
 } from "@prisma/client";
+import { updateBalance, syncLegacyStock } from "@/lib/core/inventory-stock";
+import { postPurchaseJournal } from "@/lib/core/treasury/accounting";
 
 export type CreatePurchaseDocumentInput = {
   tenantId: string;
@@ -147,6 +149,13 @@ export async function createPurchaseDocument(input: CreatePurchaseDocumentInput)
     include: { items: true, payments: true, supplier: true },
   });
   if (treasury) await integratePurchase(tx, treasury, document.id);
+  if ((input.origin ?? "MANUAL") === "MANUAL") {
+    try {
+      await postPurchaseJournal(tx, { tenantId: input.tenantId, userId: input.createdByUserId }, document.id);
+    } catch {
+      // Auto-posting failure must not block purchase registration
+    }
+  }
   return document;
   });
 }
@@ -319,78 +328,110 @@ export async function createAccountingCategory(tenantId: string, name: string) {
 export async function confirmPurchaseReceipt(
   tenantId: string,
   receiptId: string,
+  userId?: string,
 ) {
   const prisma = getPrismaClient();
   const receipt = await prisma.purchaseReceipt.findFirst({
     where: { id: receiptId, tenantId, status: "DRAFT" },
-    include: { items: true },
+    include: {
+      items: {
+        include: {
+          product: { select: { id: true, cost: true, stock: true, type: true, trackInventory: true } },
+        },
+      },
+      purchaseDocument: {
+        select: {
+          items: { select: { productId: true, unitPrice: true, quantity: true } },
+        },
+      },
+    },
   });
   if (!receipt) throw new Error("Recepción no encontrada o ya procesada.");
 
+  const warehouseId = receipt.warehouseId;
+  if (!warehouseId) throw new Error("La recepción debe tener una bodega destino asignada.");
+
+  const warehouse = await prisma.inventoryWarehouse.findFirst({
+    where: { id: warehouseId, tenantId, active: true },
+  });
+  if (!warehouse) throw new Error("La bodega destino no existe o no está activa.");
+
+  const docItemCosts = new Map<string, number>();
+  if (receipt.purchaseDocument?.items) {
+    for (const di of receipt.purchaseDocument.items) {
+      if (di.productId) docItemCosts.set(di.productId, Number(di.unitPrice));
+    }
+  }
+
+  const actorUserId = userId ?? "system";
+  const now = new Date();
+
   await prisma.$transaction(async (tx) => {
     for (const item of receipt.items) {
-      await tx.lightweightStockMovement.create({
-        data: {
-          tenantId,
-          productId: item.productId,
-          type: "purchase_receipt",
-          quantity: Number(item.quantityReceived),
-        },
-      });
-      await tx.lightweightProduct.update({
-        where: { id: item.productId },
-        data: { stock: { increment: Number(item.quantityReceived) } },
-      });
-    }
+      const qty = new Decimal(Number(item.quantityReceived));
+      if (qty.isZero()) continue;
 
-    try {
-      const defaultWarehouse = await tx.inventoryWarehouse.findFirst({
-        where: { tenantId, isDefault: true },
-      });
-      if (defaultWarehouse) {
-        for (const item of receipt.items) {
-          const qty = Number(item.quantityReceived);
+      const product = item.product;
+      const isInventoriable = product.type !== "SERVICE" && product.trackInventory;
+      const itemUnitCost = docItemCosts.get(item.productId);
+      const unitCost = itemUnitCost != null ? new Decimal(itemUnitCost) : null;
+
+      if (isInventoriable) {
+        const existing = await tx.inventoryMovement.findFirst({
+          where: {
+            tenantId,
+            sourceType: "PURCHASE_RECEIPT",
+            sourceId: receiptId,
+            warehouseId,
+            productId: item.productId,
+          },
+        });
+        if (!existing) {
+          await updateBalance(tx, tenantId, warehouseId, item.productId, qty, true);
+
           await tx.inventoryMovement.create({
             data: {
               tenantId,
               productId: item.productId,
-              warehouseId: defaultWarehouse.id,
+              warehouseId,
               direction: "IN",
               movementType: "PURCHASE_RECEIPT",
-              quantity: new Prisma.Decimal(qty),
-              date: new Date(),
+              quantity: qty,
+              date: now,
               sourceType: "PURCHASE_RECEIPT",
               sourceId: receiptId,
-              createdByUserId: "system",
+              unitCost,
+              createdByUserId: actorUserId,
             },
           });
-          await tx.inventoryStockBalance.upsert({
-            where: {
-              tenantId_warehouseId_productId: {
-                tenantId,
-                warehouseId: defaultWarehouse.id,
-                productId: item.productId,
-              },
-            },
-            create: {
-              tenantId,
-              productId: item.productId,
-              warehouseId: defaultWarehouse.id,
-              quantity: new Prisma.Decimal(qty),
-            },
-            update: {
-              quantity: { increment: new Prisma.Decimal(qty) },
-            },
+
+          await syncLegacyStock(tx, tenantId, item.productId);
+        }
+
+        if (unitCost && unitCost.greaterThan(0)) {
+          const currentCost = product.cost ? new Decimal(product.cost.toString()) : new Decimal(0);
+          const currentStock = product.stock ?? 0;
+          const newQty = Number(qty);
+          const totalQty = currentStock + newQty;
+          const newAvgCost = totalQty > 0
+            ? currentCost.mul(currentStock).add(unitCost.mul(newQty)).div(totalQty)
+            : unitCost;
+          await tx.lightweightProduct.update({
+            where: { id: item.productId },
+            data: { cost: newAvgCost },
           });
         }
+      } else {
+        await tx.lightweightProduct.update({
+          where: { id: item.productId },
+          data: { stock: { increment: Number(qty) } },
+        });
       }
-    } catch {
-      // InventoryMovement/InventoryStockBalance tables may not exist yet
     }
 
     await tx.purchaseReceipt.update({
       where: { id: receiptId },
-      data: { status: "CONFIRMED" },
+      data: { status: "CONFIRMED", receivedAt: now },
     });
   });
 

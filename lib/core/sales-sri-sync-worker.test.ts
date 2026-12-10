@@ -96,7 +96,8 @@ test("C01 – importSalesXml creates ExternalSalesDocument with source SRI_FACTU
 
 test("C02 – importSalesXml creates items", async () => {
   const source = await readFile(xmlImportPath, "utf8");
-  assert.match(source, /items:.*create.*itemsData/);
+  assert.match(source, /externalSalesDocumentItem\.createMany/);
+  assert.match(source, /itemsData/);
 });
 
 test("C03 – importSalesXml stores rawPayload (capped XML)", async () => {

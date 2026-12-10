@@ -24,7 +24,10 @@ export async function captureCard(
       tenantId_sourceId: { tenantId: actor.tenantId, sourceId: input.sourceId },
     },
   });
-  if (existing) return existing;
+  if (existing) {
+    if (existing.cardAccountId !== input.accountId || !existing.grossAmount.eq(input.gross) || (existing.reference ?? null) !== (input.reference ?? null) || (existing.saleId ?? null) !== (input.saleId ?? null) || (existing.obligationId ?? null) !== (input.obligationId ?? null)) throw new TreasuryError("La captura ya se registró con otros datos.", 409);
+    return existing;
+  }
   const account = await tx.treasuryAccount.findFirst({
     where: {
       id: input.accountId,
@@ -99,7 +102,14 @@ export async function settleCard(
       include: { cardAccount: true },
     });
     if (!card) throw new TreasuryError("Cobro no encontrado.", 404);
-    if (card.status === "SETTLED") return card;
+    const evidence = text(input.evidence, "Comprobante de acreditación", true, 2000)!;
+    const reference = text(input.reference, "Referencia bancaria de acreditación")!;
+    if (card.status === "SETTLED") {
+      const marker = await tx.auditLog.findFirst({ where: { tenantId: actor.tenantId, entityType: "CardTransaction", entityId: card.id, action: "treasury.card_settled" } });
+      const metadata = marker?.metadata as { evidence?: string; reference?: string; bankId?: string } | null;
+      if (!metadata || metadata.evidence !== evidence || metadata.reference !== reference || (input.bankAccountId && metadata.bankId !== input.bankAccountId) || (input.date && card.settledAt?.getTime() !== date(input.date).getTime())) throw new TreasuryError("La acreditación ya existe con otros datos o requiere conciliación histórica.", 409);
+      return card;
+    }
     if (card.status !== "PENDING")
       throw new TreasuryError("Solo se acreditan cobros pendientes.");
     const bankId = id(
@@ -126,7 +136,7 @@ export async function settleCard(
       throw new TreasuryError("Fecha de acreditación inválida.");
     const common = {
       date: settledAt,
-      reference: card.reference,
+      reference,
       sourceType: "CARD" as const,
       sourceId: card.id,
       movementType: "CARD_SETTLEMENT" as const,
@@ -165,6 +175,8 @@ export async function settleCard(
       fee: card.feeAmount.toFixed(2),
       net: card.netAmount.toFixed(2),
       bankId,
+      evidence,
+      reference,
     });
     return result;
   });

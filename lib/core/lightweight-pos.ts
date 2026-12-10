@@ -1,5 +1,11 @@
+import { reverseSaleInventory } from "@/lib/core/sale-inventory-reversal";
 import { prepareTreasuryIntegration, integrateSale, cancelTreasurySource } from "@/lib/core/treasury/integration";
+import { createSaleRefundObligation } from "@/lib/core/treasury/sale-refunds";
+import { assertNoBlockingSriDocument } from "@/lib/core/sale-cancellation-guards";
+import { assertSalePaymentMethod, paymentDate, paymentText, salePaymentMoney, saleRequestFingerprint, saleRequestKey, settledDocumentAmount, validateSalePayments } from "@/lib/core/sale-payment-validation";
+import { reverseJournalEntry } from "@/lib/core/accounting-journal";
 import "@/lib/security/server-only";
+import { postSaleJournal, postCogsJournal } from "@/lib/core/treasury/accounting";
 
 import {
   LightweightCustomerIdentificationType,
@@ -129,6 +135,11 @@ export type CreateSaleInput = {
   issuePointId?: string;
   paymentMethod: LightweightPaymentMethod;
   paidAmount?: number;
+  referenceNumber?: string;
+  voucherNumber?: string;
+  batchNumber?: string;
+  cashReceived?: number;
+  requestKey?: string;
   sriPaymentCode?: string;
   notes?: string;
   payments?: SalePaymentInput[];
@@ -164,6 +175,11 @@ type AddSalePaymentInput = {
   saleId: string;
   method: LightweightPaymentMethod;
   amount: number;
+  requestKey?: string;
+  cashReceived?: number;
+  referenceNumber?: string;
+  voucherNumber?: string;
+  batchNumber?: string;
 };
 
 function assertPositiveMoney(value: number, field: string) {
@@ -907,7 +923,7 @@ function buildSalesWhere(
   return {
     tenantId,
     ...(input.customerId ? { customerId: input.customerId } : {}),
-    ...(status === "paid" ? { paymentStatus: "paid" } : {}),
+    ...(status === "paid" ? { paymentStatus: "paid", status: { not: "canceled" as LightweightSaleStatus } } : {}),
     ...(status === "pending"
       ? {
           status: { not: "canceled" as LightweightSaleStatus },
@@ -993,6 +1009,7 @@ function resolvePaymentStatus(
   total: Prisma.Decimal,
   paidAmount: Prisma.Decimal,
 ): LightweightPaymentStatus {
+  if (paidAmount.greaterThanOrEqualTo(total)) return "paid";
   if (paidAmount.equals(0)) {
     return "pending";
   }
@@ -1022,14 +1039,8 @@ export async function createSale(input: CreateSaleInput) {
     assertPositiveInteger(item.quantity, "La cantidad");
   }
 
-  const saleCount = await prisma.lightweightSale.count({
-    where: {
-      tenantId: input.tenantId,
-      status: { not: "canceled" },
-    },
-  });
-  await assertLimitAvailable(input.tenantId, "receipts", saleCount);
-
+  const requestKey = saleRequestKey(input.requestKey);
+  const requestFingerprint = saleRequestFingerprint({ ...input, createdByUserId: undefined });
   const treasury = await prepareTreasuryIntegration(input.tenantId, input.createdByUserId, input.treasuryAccountId);
 
   // Resolve warehouse: explicit > default from settings > isDefault > first active
@@ -1044,6 +1055,19 @@ export async function createSale(input: CreateSaleInput) {
   }
 
   return prisma.$transaction(async (tx) => {
+    if (requestKey) {
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${input.tenantId}), hashtext(${`pos-sale:${requestKey}`}))::text`;
+      const previous = await tx.auditLog.findFirst({ where: { tenantId: input.tenantId, action: "pos.sale_created", entityType: "SaleRequest", entityId: requestKey } });
+      if (previous) {
+        const metadata = previous.metadata as Prisma.JsonObject;
+        if (metadata.requestFingerprint !== requestFingerprint) throw new Error("La clave de operación ya se utilizó con otros datos.");
+        const existing = await tx.lightweightSale.findFirst({ where: { tenantId: input.tenantId, id: String(metadata.saleId) }, include: { customer: true, items: { include: { product: true } }, payments: true } });
+        if (!existing) throw new Error("La venta registrada ya no está disponible.");
+        return existing;
+      }
+    }
+    const saleCount = await tx.lightweightSale.count({ where: { tenantId: input.tenantId, status: { not: "canceled" } } });
+    await assertLimitAvailable(input.tenantId, "receipts", saleCount);
     const productIds = [...new Set(input.items.map((item) => item.productId))];
     const products = await tx.lightweightProduct.findMany({
       where: {
@@ -1152,13 +1176,13 @@ export async function createSale(input: CreateSaleInput) {
           ? product.price
           : new Prisma.Decimal(item.unitPrice);
       assertPositiveMoney(Number(unitPrice), "El precio");
-      const discountAmount = new Prisma.Decimal(
-        Math.max(0, Math.min(item.discountAmount ?? 0, Number(unitPrice.mul(item.quantity)))),
-      );
+      const discountAmount = salePaymentMoney(item.discountAmount ?? 0, "El descuento", true);
+      if (discountAmount.gt(unitPrice.mul(item.quantity))) throw new Error("El descuento supera el importe del ítem.");
       const taxRate = product.taxRate;
       const calc = calculateLine({ quantity: item.quantity, unitPrice, discountAmount, taxRate });
 
-      subtotal = subtotal.add(calc.lineSubtotal);
+      const lineSubtotal = calc.lineSubtotal.toDecimalPlaces(2);
+      subtotal = subtotal.add(lineSubtotal);
       taxTotal = taxTotal.add(calc.taxAmount);
       discountTotal = discountTotal.add(discountAmount);
 
@@ -1178,52 +1202,9 @@ export async function createSale(input: CreateSaleInput) {
 
     const total = subtotal.add(taxTotal);
 
-    // Resolve payments: new multi-payment array or legacy single payment
-    const resolvedPayments: Array<{
-      method: LightweightPaymentMethod;
-      amount: Prisma.Decimal;
-      treasuryAccountId?: string;
-      referenceNumber?: string;
-      batchNumber?: string;
-      voucherNumber?: string;
-      dueDate?: Date;
-    }> = [];
-
-    if (input.payments && input.payments.length > 0) {
-      let paymentSum = new Prisma.Decimal(0);
-      for (const p of input.payments) {
-        const amt = new Prisma.Decimal(Math.max(0, p.amount));
-        paymentSum = paymentSum.add(amt);
-        resolvedPayments.push({
-          method: p.method,
-          amount: amt,
-          treasuryAccountId: p.treasuryAccountId,
-          referenceNumber: p.referenceNumber,
-          batchNumber: p.batchNumber,
-          voucherNumber: p.voucherNumber,
-          dueDate: p.dueDate ? new Date(p.dueDate) : undefined,
-        });
-      }
-      if (paymentSum.greaterThan(total.add(new Prisma.Decimal("0.01")))) {
-        throw new Error("El total de pagos supera el total de la factura.");
-      }
-    } else {
-      const requestedPaidAmount =
-        input.paymentMethod === "credit"
-          ? 0
-          : (input.paidAmount ?? Number(total));
-      assertPositiveMoney(requestedPaidAmount, "El pago");
-      const paidAmt = Prisma.Decimal.min(new Prisma.Decimal(requestedPaidAmount), total);
-      resolvedPayments.push({
-        method: input.paymentMethod,
-        amount: paidAmt,
-        treasuryAccountId: input.treasuryAccountId,
-      });
-    }
-
-    const paidAmount = resolvedPayments
-      .filter((p) => p.method !== "credit")
-      .reduce((s, p) => s.add(p.amount), new Prisma.Decimal(0));
+    const paymentResolution = validateSalePayments(total, input);
+    const resolvedPayments = paymentResolution.payments;
+    const paidAmount = paymentResolution.paid;
 
     const paymentStatus = resolvePaymentStatus(total, paidAmount);
     const status = resolveSaleStatus(paymentStatus);
@@ -1235,7 +1216,7 @@ export async function createSale(input: CreateSaleInput) {
 
     const creditPayment = resolvedPayments.find((p) => p.method === "credit");
     const saleDueDate = creditPayment?.dueDate
-      ?? (input.dueDate ? new Date(input.dueDate) : null);
+      ?? paymentDate(input.dueDate) ?? null;
 
     const sale = await tx.lightweightSale.create({
       data: {
@@ -1343,7 +1324,7 @@ export async function createSale(input: CreateSaleInput) {
       });
     }
 
-    try {
+    {
       const warehouseId = resolvedWarehouseId
         ?? (await tx.inventoryWarehouse.findFirst({
             where: { tenantId: input.tenantId, isDefault: true },
@@ -1384,8 +1365,6 @@ export async function createSale(input: CreateSaleInput) {
           });
         }
       }
-    } catch {
-      // InventoryMovement/InventoryStockBalance tables may not exist yet
     }
 
     if (input.customerId && balanceImpact.greaterThan(0)) {
@@ -1419,12 +1398,20 @@ export async function createSale(input: CreateSaleInput) {
       where: { saleId: sale.id },
       select: { id: true },
     });
+    const actor = { tenantId: input.tenantId, userId: input.createdByUserId ?? "system" };
+    await postSaleJournal(tx, actor, sale.id);
+    try { await postCogsJournal(tx, actor, sale.id); } catch { /* COGS mappings not configured */ }
     if (treasury) await integrateSale(tx, treasury, sale.id, salePayments.map((p) => p.id));
+    await tx.auditLog.create({ data: {
+      tenantId: input.tenantId, userId: input.createdByUserId, action: "pos.sale_created",
+      entityType: "SaleRequest", entityId: requestKey ?? sale.id,
+      metadata: { saleId: sale.id, requestFingerprint, cashReceived: paymentResolution.cashReceived.toFixed(2), change: paymentResolution.change.toFixed(2), paidAmount: paidAmount.toFixed(2) },
+    } });
     return sale;
   });
 }
 
-export async function cancelSale(tenantId: string, saleId: string, actorUserId?: string) {
+export async function cancelSale(tenantId: string, saleId: string, actorUserId?: string, reason?: string) {
   await requireTenantOperationalAccess(tenantId);
   const prisma = getPrismaClient();
 
@@ -1456,96 +1443,15 @@ export async function cancelSale(tenantId: string, saleId: string, actorUserId?:
       throw new Error("La venta ya esta cancelada.");
     }
 
+    await assertNoBlockingSriDocument(tenantId, sale.id, tx);
     if (treasury) await cancelTreasurySource(tx, treasury, "SALE", sale.id);
-    const paidAmount = sale.payments.reduce(
-      (sum, payment) => sum.add(payment.amount),
-      new Prisma.Decimal(0),
-    );
+    else await createSaleRefundObligation(tx, { tenantId, userId: actorUserId ?? "system" }, sale.id);
+    const paidAmount = await settledDocumentAmount(tx, tenantId, "SALE", sale.id, sale.payments);
     const balanceImpact = sale.total.sub(paidAmount);
 
-    const inventoryRestore = new Map<string, number>();
-    for (const item of sale.items) {
-      if (item.product.type === "PRODUCT" && item.product.trackInventory) {
-        inventoryRestore.set(
-          item.productId,
-          (inventoryRestore.get(item.productId) ?? 0) + item.quantity,
-        );
-      }
-      if (item.product.type === "COMBO") {
-        for (const component of item.product.comboItems) {
-          if (component.componentProduct.trackInventory) {
-            inventoryRestore.set(
-              component.componentProductId,
-              (inventoryRestore.get(component.componentProductId) ?? 0) +
-                component.quantity * item.quantity,
-            );
-          }
-        }
-      }
-    }
-
-    for (const [productId, quantity] of inventoryRestore) {
-      await tx.lightweightProduct.update({
-        where: { id: productId },
-        data: {
-          stock: {
-            increment: quantity,
-          },
-        },
-      });
-      await tx.lightweightStockMovement.create({
-        data: {
-          tenantId,
-          productId,
-          type: "adjustment",
-          quantity,
-        },
-      });
-    }
-
-    try {
-      const defaultWarehouse = await tx.inventoryWarehouse.findFirst({
-        where: { tenantId, isDefault: true },
-      });
-      if (defaultWarehouse) {
-        for (const [productId, quantity] of inventoryRestore) {
-          await tx.inventoryMovement.create({
-            data: {
-              tenantId,
-              productId,
-              warehouseId: defaultWarehouse.id,
-              direction: "IN",
-              movementType: "SALE_RETURN",
-              quantity: new Prisma.Decimal(quantity),
-              date: new Date(),
-              sourceType: "SALE_CANCEL",
-              sourceId: sale.id,
-              createdByUserId: "system",
-            },
-          });
-          await tx.inventoryStockBalance.upsert({
-            where: {
-              tenantId_warehouseId_productId: {
-                tenantId,
-                warehouseId: defaultWarehouse.id,
-                productId,
-              },
-            },
-            create: {
-              tenantId,
-              productId,
-              warehouseId: defaultWarehouse.id,
-              quantity: new Prisma.Decimal(quantity),
-            },
-            update: {
-              quantity: { increment: new Prisma.Decimal(quantity) },
-            },
-          });
-        }
-      }
-    } catch {
-      // InventoryMovement/InventoryStockBalance tables may not exist yet
-    }
+    await reverseSaleInventory(tx, sale, {
+      tenantId, actorUserId: actorUserId ?? "system", sourceType: "SALE_CANCEL", sourceId: sale.id,
+    });
 
     if (sale.customerId && balanceImpact.greaterThan(0)) {
       await tx.lightweightCustomer.update({
@@ -1558,10 +1464,21 @@ export async function cancelSale(tenantId: string, saleId: string, actorUserId?:
       });
     }
 
+    const journalEntry = await tx.accountingJournalEntry.findFirst({
+      where: { tenantId, sourceType: "SALE", sourceId: sale.id, status: "POSTED" },
+      select: { id: true },
+    });
+    if (journalEntry) {
+      await reverseJournalEntry(tenantId, journalEntry.id, actorUserId ?? "system", new Date(), tx);
+    }
+
     return tx.lightweightSale.update({
       where: { id: sale.id },
       data: {
         status: "canceled",
+        canceledAt: new Date(),
+        cancelReason: reason ?? null,
+        canceledByUserId: actorUserId ?? null,
       },
       include: {
         customer: true,
@@ -1574,16 +1491,22 @@ export async function cancelSale(tenantId: string, saleId: string, actorUserId?:
 
 export async function addSalePayment(input: AddSalePaymentInput) {
   await requireTenantOperationalAccess(input.tenantId);
-  assertPositiveMoney(input.amount, "El abono");
-
-  if (input.amount <= 0) {
-    throw new Error("El abono debe ser mayor a cero.");
-  }
+  const paymentAmount = salePaymentMoney(input.amount, "El abono");
+  assertSalePaymentMethod(input.method);
+  if (input.method === "credit" || input.method === "check") throw new Error("El abono requiere un cobro efectivo; gestione crédito o cheques desde la cartera.");
+  const requestKey = saleRequestKey(input.requestKey);
+  const referenceNumber = paymentText(input.referenceNumber, "La referencia");
+  const voucherNumber = paymentText(input.voucherNumber, "El comprobante");
+  const batchNumber = paymentText(input.batchNumber, "El lote");
+  const requestFingerprint = saleRequestFingerprint({ ...input, createdByUserId: undefined });
+  const cashReceived = input.cashReceived === undefined ? (input.method === "cash" ? paymentAmount : new Prisma.Decimal(0)) : salePaymentMoney(input.cashReceived, "El efectivo recibido", true);
+  if ((input.method === "cash" && cashReceived.lt(paymentAmount)) || (input.method !== "cash" && cashReceived.gt(0))) throw new Error("El efectivo recibido no corresponde al método o importe del abono.");
 
   const prisma = getPrismaClient();
 
   const treasury = await prepareTreasuryIntegration(input.tenantId, input.createdByUserId, input.treasuryAccountId);
   return prisma.$transaction(async (tx) => {
+    if (requestKey) await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${input.tenantId}), hashtext(${`pos-payment:${requestKey}`}))::text`;
     await tx.$queryRaw`SELECT "id" FROM "LightweightSale" WHERE "id"=${input.saleId} AND "tenantId"=${input.tenantId} FOR UPDATE`;
     const sale = await tx.lightweightSale.findFirst({
       where: {
@@ -1599,24 +1522,29 @@ export async function addSalePayment(input: AddSalePaymentInput) {
       throw new Error("Venta no encontrada.");
     }
 
+    if (requestKey) {
+      const previous = await tx.auditLog.findFirst({ where: { tenantId: input.tenantId, action: "pos.sale_payment_added", entityType: "SalePaymentRequest", entityId: requestKey } });
+      if (previous) {
+        const metadata = previous.metadata as Prisma.JsonObject;
+        if (metadata.requestFingerprint !== requestFingerprint || metadata.saleId !== sale.id) throw new Error("La clave de abono ya se utilizó con otros datos.");
+        const replay = await tx.lightweightSale.findFirst({ where: { id: sale.id, tenantId: input.tenantId }, include: { customer: true, items: { include: { product: true } }, payments: true } });
+        if (!replay) throw new Error("Venta registrada no disponible.");
+        return replay;
+      }
+    }
     if (sale.status === "canceled") {
       throw new Error("No se puede abonar una venta cancelada.");
     }
 
-    const paidAmount = sale.payments.reduce(
-      (sum, payment) => sum.add(payment.amount),
-      new Prisma.Decimal(0),
-    );
+    const paidAmount = await settledDocumentAmount(tx, input.tenantId, "SALE", sale.id, sale.payments);
     const pending = sale.total.sub(paidAmount);
 
     if (pending.lessThanOrEqualTo(0)) {
       throw new Error("La venta ya esta pagada.");
     }
 
-    const paymentAmount = Prisma.Decimal.min(
-      new Prisma.Decimal(input.amount),
-      pending,
-    );
+    if (paymentAmount.gt(pending)) throw new Error("El abono supera el saldo pendiente; registre un anticipo separado si corresponde.");
+    if (referenceNumber && input.method !== "cash" && sale.payments.some((payment) => payment.method === input.method && payment.referenceNumber === referenceNumber && !payment.reversedAt)) throw new Error("La referencia de cobro ya está registrada en esta venta.");
     const nextPaid = paidAmount.add(paymentAmount);
     const paymentStatus = resolvePaymentStatus(sale.total, nextPaid);
     const status = resolveSaleStatus(paymentStatus);
@@ -1626,6 +1554,8 @@ export async function addSalePayment(input: AddSalePaymentInput) {
         saleId: sale.id,
         method: input.method,
         amount: paymentAmount,
+        treasuryAccountId: input.treasuryAccountId,
+        referenceNumber, voucherNumber, batchNumber,
       },
     });
 
@@ -1653,6 +1583,11 @@ export async function addSalePayment(input: AddSalePaymentInput) {
       },
     });
     if (treasury) await integrateSale(tx, treasury, updated.id, [newPayment.id]);
+    await tx.auditLog.create({ data: {
+      tenantId: input.tenantId, userId: input.createdByUserId, action: "pos.sale_payment_added",
+      entityType: "SalePaymentRequest", entityId: requestKey ?? newPayment.id,
+      metadata: { saleId: sale.id, paymentId: newPayment.id, requestFingerprint, cashReceived: cashReceived.toFixed(2), change: input.method === "cash" ? cashReceived.minus(paymentAmount).toFixed(2) : "0.00", referenceNumber: referenceNumber ?? null, voucherNumber: voucherNumber ?? null },
+    } });
     return updated;
   });
 }
@@ -1765,23 +1700,14 @@ export async function getBasicReports(tenantId: string) {
 
   const sumSales = (rows: typeof sales) =>
     rows.reduce((sum, sale) => sum.add(sale.total), new Prisma.Decimal(0));
-  const sumPaid = (rows: typeof sales) =>
-    rows.reduce(
-      (sum, sale) =>
-        sum.add(
-          sale.payments.reduce(
-            (paymentSum, payment) => paymentSum.add(payment.amount),
-            new Prisma.Decimal(0),
-          ),
-        ),
-      new Prisma.Decimal(0),
-    );
+  const sumPaid = async (rows: typeof sales) => (await Promise.all(rows.map((sale) => settledDocumentAmount(prisma, tenantId, "SALE", sale.id, sale.payments)))).reduce((sum, paid) => sum.plus(paid), new Prisma.Decimal(0));
 
   const monthTotal = sumSales(monthSales);
-  const monthPaid = sumPaid(monthSales);
+  const monthPaid = await sumPaid(monthSales);
   const paymentsByMethod = monthSales.reduce<Record<string, Prisma.Decimal>>(
     (accumulator, sale) => {
       for (const payment of sale.payments) {
+        if (payment.method === "credit" || payment.reversedAt) continue;
         accumulator[payment.method] = (
           accumulator[payment.method] ?? new Prisma.Decimal(0)
         ).add(payment.amount);
@@ -1890,6 +1816,8 @@ export async function getDailyCashSummary(tenantId: string) {
     }),
     prisma.lightweightPayment.findMany({
       where: {
+        reversedAt: null,
+        method: { notIn: ["credit", "advance"] },
         createdAt: { gte: startOfDay },
         sale: {
           tenantId,
@@ -1936,7 +1864,7 @@ export async function getDailyCashSummary(tenantId: string) {
     canceledSales,
     totalSales,
     totalCollected,
-    creditGenerated: totalSales.sub(totalCollected),
+    creditGenerated: (await Promise.all(salesToday.map(async (sale) => Prisma.Decimal.max(0, sale.total.minus(await settledDocumentAmount(prisma, tenantId, "SALE", sale.id, sale.payments)))))).reduce((sum, value) => sum.plus(value), new Prisma.Decimal(0)),
     byMethod,
     estimatedNet: totalCollected,
   };

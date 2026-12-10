@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { getCurrentUser } from "@/lib/auth/current-user";
+import { hasPermission } from "@/lib/auth/permissions";
 import { getCurrentTenant } from "@/lib/tenant/current-tenant";
 import {
   checkCancellationEligibility,
@@ -19,6 +20,9 @@ const VALID_REASONS: SriCancellationReason[] = [
 export async function GET(_req: Request, { params }: Props) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Sesión requerida." }, { status: 401 });
+  if (!hasPermission(user, "pos:cancel")) {
+    return NextResponse.json({ ok: false, message: "No tiene permisos para solicitar anulaciones." }, { status: 403 });
+  }
 
   const tenant = await getCurrentTenant(user);
   const { documentId } = await params;
@@ -34,6 +38,9 @@ export async function GET(_req: Request, { params }: Props) {
 export async function POST(req: Request, { params }: Props) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Sesión requerida." }, { status: 401 });
+  if (!hasPermission(user, "pos:cancel")) {
+    return NextResponse.json({ ok: false, message: "No tiene permisos para solicitar anulaciones." }, { status: 403 });
+  }
 
   const tenant = await getCurrentTenant(user);
   const { documentId } = await params;

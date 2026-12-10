@@ -1,3 +1,5 @@
+import { reverseSaleInventory } from "@/lib/core/sale-inventory-reversal";
+import { settledSaleAmount } from "@/lib/core/sale-payment-validation";
 import "@/lib/security/server-only";
 
 import { getPrismaClient } from "@/lib/db/prisma";
@@ -240,50 +242,9 @@ export async function finalizeSriInvoiceCancellation(
         const { reverseSriCancelledSaleTreasury } = await import("@/lib/core/treasury/integration");
         await reverseSriCancelledSaleTreasury(tx, { tenantId, userId: confirmedByUserId }, sale.id);
 
-        // Prefer the immutable sale movements: combo definitions, tracking and
-        // the default warehouse may have changed since the sale was issued.
-        const originalMovements = await tx.inventoryMovement.findMany({
-          where: { tenantId, sourceType: "SALE", sourceId: sale.id, direction: "OUT", movementType: { in: ["SALE", "COMBO_CONSUMPTION"] } },
+        await reverseSaleInventory(tx, sale, {
+          tenantId, actorUserId: confirmedByUserId, sourceType: "SRI_CANCELLATION", sourceId: requestId,
         });
-        const restore: Array<{ productId: string; warehouseId: string; quantity: number }> = [];
-        if (originalMovements.length) {
-          restore.push(...originalMovements.map((m) => ({ productId: m.productId, warehouseId: m.warehouseId, quantity: Number(m.quantity) })));
-        } else {
-          // Legacy sales predate Inventory Core movements.
-          const quantities = new Map<string, number>();
-          for (const item of sale.items) {
-            if (item.product.tenantId !== tenantId) throw new Error("Producto fuera de esta empresa.");
-            if (item.product.type === "PRODUCT" && item.product.trackInventory) {
-              quantities.set(item.productId, (quantities.get(item.productId) ?? 0) + item.quantity);
-            }
-            if (item.product.type === "COMBO") {
-              for (const comp of item.product.comboItems) {
-                if (comp.componentProduct.tenantId !== tenantId) throw new Error("Componente fuera de esta empresa.");
-                if (comp.componentProduct.type === "PRODUCT" && comp.componentProduct.trackInventory) {
-                  quantities.set(comp.componentProductId, (quantities.get(comp.componentProductId) ?? 0) + comp.quantity * item.quantity);
-                }
-              }
-            }
-          }
-          if (quantities.size) {
-            const warehouse = await tx.inventoryWarehouse.findFirst({ where: { tenantId, isDefault: true, active: true } });
-            if (!warehouse) throw new Error("Configura una bodega para restaurar el inventario.");
-            restore.push(...Array.from(quantities, ([productId, quantity]) => ({ productId, quantity, warehouseId: warehouse.id })));
-          }
-        }
-        for (const { productId, warehouseId, quantity } of restore) {
-          await tx.lightweightProduct.update({ where: { id: productId, tenantId }, data: { stock: { increment: quantity } } });
-          await tx.lightweightStockMovement.create({ data: { tenantId, productId, type: "adjustment", quantity } });
-          await tx.inventoryMovement.create({ data: {
-            tenantId, productId, warehouseId, direction: "IN", movementType: "SALE_RETURN", quantity,
-            date: new Date(), sourceType: "SRI_CANCELLATION", sourceId: requestId, createdByUserId: confirmedByUserId,
-          } });
-          await tx.inventoryStockBalance.upsert({
-            where: { tenantId_warehouseId_productId: { tenantId, warehouseId, productId } },
-            create: { tenantId, productId, warehouseId, quantity },
-            update: { quantity: { increment: quantity } },
-          });
-        }
         const { reverseJournalEntry } = await import("@/lib/core/accounting-journal");
         const journalEntry = await tx.accountingJournalEntry.findFirst({
           where: { tenantId, sourceType: "SALE", sourceId: sale.id, status: "POSTED" },
@@ -291,7 +252,7 @@ export async function finalizeSriInvoiceCancellation(
         if (journalEntry) {
           await reverseJournalEntry(tenantId, journalEntry.id, confirmedByUserId, new Date(), tx);
         }
-        const paid = sale.payments.reduce((sum, payment) => sum.plus(payment.amount), new Prisma.Decimal(0));
+        const paid = settledSaleAmount(sale.payments);
         const unpaid = sale.total.minus(paid);
         if (sale.customerId && unpaid.gt(0)) {
           await tx.lightweightCustomer.update({ where: { id: sale.customerId, tenantId }, data: { balance: { decrement: unpaid } } });

@@ -1,10 +1,12 @@
 import "@/lib/security/server-only";
-import { randomUUID } from "node:crypto";
+import { postTreasuryMovementJournal } from "./accounting";
+import { createHash, randomUUID } from "node:crypto";
 import type {
   TreasuryAccountType,
   TreasuryMovementDirection,
   TreasuryMovementType,
   TreasurySourceType,
+  TreasuryMovementStatus,
 } from "@prisma/client";
 import { amount, choice, date, id, text, TreasuryError } from "./domain";
 import {
@@ -46,6 +48,8 @@ export async function saveAccount(
       );
     if (accountId)
       await lock(tx, "TreasuryAccount", actor.tenantId, [accountId]);
+    const accountingAccountId = input.accountingAccountId === undefined ? current?.accountingAccountId : text(input.accountingAccountId, "Cuenta contable", false);
+    if (accountingAccountId && !await tx.accountingAccount.findFirst({ where: { id: accountingAccountId, tenantId: actor.tenantId, rootType: "ASSET", active: true, allowsPosting: true, isGroup: false } })) throw new TreasuryError("La cuenta contable debe ser un activo posteable de esta empresa.");
     const active =
       input.active === undefined
         ? (current?.active ?? true)
@@ -134,6 +138,7 @@ export async function saveAccount(
     if (bankNumber && !/^[0-9 -]{4,50}$/.test(bankNumber))
       throw new TreasuryError("Número bancario inválido.");
     const data = {
+      accountingAccountId,
       name: text(input.name ?? current?.name, "Nombre")!,
       code: text(input.code ?? current?.code, "Código", false),
       active,
@@ -206,6 +211,7 @@ export async function saveAccount(
 }
 
 export type MovementInput = {
+  status?: TreasuryMovementStatus;
   accountId: string;
   direction: TreasuryMovementDirection;
   movementType: TreasuryMovementType;
@@ -226,8 +232,9 @@ export async function appendMovement(
   actor: Actor,
   input: MovementInput,
 ) {
-  if (!input.amount.gt(0))
+  if (!input.amount.isFinite() || !input.amount.gt(0) || input.amount.decimalPlaces() > 2 || input.amount.gt("999999999999.99"))
     throw new TreasuryError("Monto de movimiento inválido.");
+  if (!Number.isFinite(input.date.getTime())) throw new TreasuryError("Fecha de movimiento inválida.");
   await lock(tx, "TreasuryAccount", actor.tenantId, [input.accountId]);
   const account = await tx.treasuryAccount.findFirst({
     where: { id: input.accountId, tenantId: actor.tenantId, active: true },
@@ -280,6 +287,7 @@ export async function appendMovement(
     throw new TreasuryError("Obligación no disponible.");
   if (
     input.direction === "OUT" &&
+    input.status !== "PENDING" &&
     input.movementType !== "CHECK_BOUNCED" &&
     (await accountBalance(tx, actor.tenantId, account.id)).lt(input.amount)
   )
@@ -292,6 +300,7 @@ export async function appendMovement(
       createdByUserId: actor.userId,
     },
   });
+  await postTreasuryMovementJournal(tx, actor, movement);
   await audit(tx, actor, "movement_created", "TreasuryMovement", movement.id, {
     amount: input.amount.toFixed(2),
     direction: input.direction,
@@ -305,33 +314,77 @@ export async function manualMovement(
   type: "CASH" | "BANK",
   input: Record<string, unknown>,
 ) {
+  const accountId = id(input.accountId);
+  const direction = choice(input.direction, ["IN", "OUT"] as const);
+  const value = amount(input.amount);
+  const movementDate = input.date ? date(input.date) : null;
+  const description = text(input.description, "Concepto")!;
+  const reference = text(input.reference, "Referencia", false);
+  const requestKey = id(input.requestKey);
+  const movementType = type === "CASH"
+    ? direction === "IN" ? "CASH_IN" : "CASH_OUT"
+    : input.movementType === "BANK_FEE" ? "BANK_FEE" : direction === "IN" ? "BANK_DEPOSIT" : "BANK_WITHDRAWAL";
+  if (movementType === "BANK_FEE" && (direction !== "OUT" || !reference)) throw new TreasuryError("La comisión requiere egreso y referencia bancaria.");
+  const status = input.status === undefined ? "CONFIRMED" : choice(input.status, ["PENDING", "CONFIRMED"] as const);
+  if (type === "CASH" && status !== "CONFIRMED") throw new TreasuryError("Los movimientos de caja deben ser efectivos.");
+  const fingerprint = createHash("sha256").update(JSON.stringify({ accountId, direction, movementType, status, amount: value.toFixed(2), date: movementDate?.toISOString() ?? null, description, reference })).digest("hex");
   return financialTransaction(async (tx) => {
-    const accountId = id(input.accountId);
+    await lock(tx, "TreasuryAccount", actor.tenantId, [accountId]);
     if (
       !(await tx.treasuryAccount.findFirst({
         where: { id: accountId, tenantId: actor.tenantId, type },
       }))
     )
       throw new TreasuryError("Cuenta no disponible.", 404);
-    const direction = choice(input.direction, ["IN", "OUT"] as const);
-    return appendMovement(tx, actor, {
-      accountId,
-      direction,
-      movementType:
-        type === "CASH"
-          ? direction === "IN"
-            ? "CASH_IN"
-            : "CASH_OUT"
-          : direction === "IN"
-            ? "BANK_DEPOSIT"
-            : "BANK_WITHDRAWAL",
-      amount: amount(input.amount),
-      date: input.date ? date(input.date) : new Date(),
-      description: text(input.description, "Concepto")!,
-      reference: text(input.reference, "Referencia", false),
-      sourceType: "MANUAL",
-      sourceId: id(input.requestKey),
+    const existing = await tx.treasuryMovement.findMany({
+      where: { tenantId: actor.tenantId, sourceType: "MANUAL", sourceId: requestKey },
     });
+    if (existing.length) {
+      const marker = await tx.auditLog.findFirst({ where: {
+        tenantId: actor.tenantId, action: "treasury.manual_request_recorded", entityType: "TreasuryMovement", entityId: existing[0].id,
+      } });
+      const metadata = marker?.metadata;
+      if (existing.length !== 1 || !metadata || typeof metadata !== "object" || Array.isArray(metadata) || metadata.requestFingerprint !== fingerprint)
+        throw new TreasuryError("La clave del movimiento ya se usó con otros datos o requiere conciliación histórica.", 409);
+      return existing[0];
+    }
+    const movement = await appendMovement(tx, actor, {
+      accountId,
+      status,
+      direction,
+      movementType,
+      amount: value,
+      date: movementDate ?? new Date(),
+      description,
+      reference,
+      sourceType: "MANUAL",
+      sourceId: requestKey,
+    });
+    await audit(tx, actor, "manual_request_recorded", "TreasuryMovement", movement.id, { requestFingerprint: fingerprint, requestKey });
+    return movement;
+  });
+}
+
+export async function confirmPendingBankMovement(actor: Actor, movementId: string, input: Record<string, unknown>) {
+  const at = date(input.date), reference = text(input.reference, "Referencia bancaria")!, evidence = text(input.evidence, "Comprobante", true, 2000)!;
+  if (at > new Date()) throw new TreasuryError("La confirmación no puede tener fecha futura.");
+  return financialTransaction(async (tx) => {
+    const candidate = await tx.treasuryMovement.findFirst({ where: { id: movementId, tenantId: actor.tenantId }, include: { account: true } });
+    if (!candidate || candidate.account.type !== "BANK" || candidate.sourceType !== "MANUAL") throw new TreasuryError("Movimiento bancario no disponible.", 404);
+    await lock(tx, "TreasuryAccount", actor.tenantId, [candidate.accountId]);
+    await lock(tx, "TreasuryMovement", actor.tenantId, [movementId]);
+    const original = await tx.treasuryMovement.findFirstOrThrow({ where: { id: movementId, tenantId: actor.tenantId } });
+    const marker = await tx.auditLog.findFirst({ where: { tenantId: actor.tenantId, entityId: movementId, action: "treasury.bank_pending_confirmed" } });
+    if (original.status !== "PENDING") {
+      if (marker && original.date.getTime() === at.getTime() && original.reference === reference && (marker.metadata as { evidence?: string }).evidence === evidence) return original;
+      throw new TreasuryError("El movimiento ya fue confirmado o cancelado.", 409);
+    }
+    if (at < candidate.account.openingDate || await tx.bankReconciliation.count({ where: { tenantId: actor.tenantId, bankAccountId: original.accountId, status: "COMPLETED", periodStart: { lte: at }, periodEnd: { gt: at } } })) throw new TreasuryError("La fecha pertenece a un período bancario cerrado o anterior a la apertura.", 409);
+    if (original.direction === "OUT" && (await accountBalance(tx, actor.tenantId, original.accountId)).lt(original.amount)) throw new TreasuryError("Saldo disponible insuficiente.");
+    const result = await tx.treasuryMovement.update({ where: { id: movementId, tenantId: actor.tenantId }, data: { status: "CONFIRMED", date: at, reference } });
+    await postTreasuryMovementJournal(tx, actor, result);
+    await audit(tx, actor, "bank_pending_confirmed", "TreasuryMovement", movementId, { evidence, reference });
+    return result;
   });
 }
 export async function transfer(actor: Actor, input: Record<string, unknown>) {
@@ -340,7 +393,13 @@ export async function transfer(actor: Actor, input: Record<string, unknown>) {
     requestKey = id(input.requestKey);
   if (sourceId === targetId)
     throw new TreasuryError("Selecciona dos cuentas diferentes.");
+  const value = amount(input.amount);
+  const movementDate = input.date ? date(input.date) : null;
+  const description = text(input.description ?? "Transferencia interna", "Concepto")!;
+  const reference = text(input.reference, "Referencia", false);
+  const fingerprint = createHash("sha256").update(JSON.stringify({ sourceId, targetId, amount: value.toFixed(2), date: movementDate?.toISOString() ?? null, description, reference })).digest("hex");
   return financialTransaction(async (tx) => {
+    await lock(tx, "TreasuryAccount", actor.tenantId, [sourceId, targetId]);
     const existing = await tx.treasuryMovement.findMany({
       where: {
         tenantId: actor.tenantId,
@@ -349,31 +408,31 @@ export async function transfer(actor: Actor, input: Record<string, unknown>) {
       },
     });
     if (existing.length) {
-      if (existing.length !== 2)
-        throw new TreasuryError("Transferencia inconsistente.", 409);
+      const marker = await tx.auditLog.findFirst({ where: {
+        tenantId: actor.tenantId, action: "treasury.transfer_request_recorded", entityType: "TreasuryTransfer", entityId: requestKey,
+      } });
+      const metadata = marker?.metadata;
+      if (existing.length !== 2 || !metadata || typeof metadata !== "object" || Array.isArray(metadata) || metadata.requestFingerprint !== fingerprint)
+        throw new TreasuryError("La clave de transferencia ya se usó con otros datos o la operación es inconsistente.", 409);
       return existing;
     }
-    await lock(tx, "TreasuryAccount", actor.tenantId, [sourceId, targetId]);
     const accounts = await tx.treasuryAccount.findMany({
       where: {
         tenantId: actor.tenantId,
         id: { in: [sourceId, targetId] },
         active: true,
-        type: "BANK",
+        type: { in: ["CASH", "BANK"] },
       },
     });
     if (accounts.length !== 2 || accounts[0].currency !== accounts[1].currency)
       throw new TreasuryError(
-        "La transferencia requiere dos bancos activos con la misma moneda.",
+        "La transferencia requiere dos cuentas de efectivo o banco activas con la misma moneda.",
       );
     const common = {
-      amount: amount(input.amount),
-      date: input.date ? date(input.date) : new Date(),
-      description: text(
-        input.description ?? "Transferencia interna",
-        "Concepto",
-      )!,
-      reference: text(input.reference, "Referencia", false),
+      amount: value,
+      date: movementDate ?? new Date(),
+      description,
+      reference,
       movementType: "BANK_TRANSFER" as const,
       sourceType: "TRANSFER" as const,
       sourceId: requestKey,
@@ -389,6 +448,7 @@ export async function transfer(actor: Actor, input: Record<string, unknown>) {
       accountId: targetId,
       direction: "IN",
     });
+    await audit(tx, actor, "transfer_request_recorded", "TreasuryTransfer", requestKey, { requestFingerprint: fingerprint, outgoingMovementId: outgoing.id, incomingMovementId: incoming.id });
     return [outgoing, incoming];
   });
 }
@@ -452,6 +512,8 @@ export async function cashSession(
   actor: Actor,
   input: Record<string, unknown>,
 ) {
+  const action = choice(input.action, ["open", "close"] as const);
+  const requestedSessionId = action === "close" ? id(input.sessionId) : null;
   return financialTransaction(async (tx) => {
     const accountId = id(input.accountId);
     await lock(tx, "TreasuryAccount", actor.tenantId, [accountId]);
@@ -468,10 +530,10 @@ export async function cashSession(
       where: {
         tenantId: actor.tenantId,
         cashAccountId: accountId,
-        status: "OPEN",
+        ...(requestedSessionId ? { id: requestedSessionId } : { status: "OPEN" as const }),
       },
     });
-    if (input.action === "open") {
+    if (action === "open") {
       if (session)
         throw new TreasuryError("La caja ya tiene una sesión abierta.", 409);
       const opened = await tx.cashSession.create({
@@ -486,29 +548,50 @@ export async function cashSession(
       await audit(tx, actor, "cash_opened", "CashSession", opened.id);
       return opened;
     }
-    if (input.action !== "close" || !session)
+    if (!session)
       throw new TreasuryError("No hay una sesión abierta para cerrar.");
+    const counted = amount(input.countedAmount, true);
+    const reason = text(input.reason ?? input.notes, "Motivo del arqueo", false, 2000);
+    if (session.status === "CLOSED") {
+      const snapshot = session.cashClosingId ? await tx.cashClosing.findFirst({ where: { id: session.cashClosingId, tenantId: actor.tenantId } }) : null;
+      if (!snapshot || !session.countedClosingAmount?.eq(counted) || (snapshot.notes ?? null) !== reason)
+        throw new TreasuryError("La sesión ya está cerrada y no se pueden modificar sus datos.", 409);
+      return session;
+    }
+    if (session.status !== "OPEN") throw new TreasuryError("La sesión no está abierta.", 409);
     const expected = await accountBalance(tx, actor.tenantId, accountId);
-    const counted = amount(input.countedAmount, true),
-      difference = counted.minus(expected);
+    const difference = counted.minus(expected);
+    if (!difference.isZero() && !reason) throw new TreasuryError("Indica el motivo de la diferencia de arqueo.");
+    const closedAt = new Date();
+    const adjustment = difference.isZero() ? null : await appendMovement(tx, actor, {
+      accountId,
+      direction: difference.gt(0) ? "IN" : "OUT",
+      movementType: "ADJUSTMENT",
+      amount: difference.abs(),
+      date: closedAt,
+      description: `Ajuste de arqueo físico: ${reason}`,
+      reference: session.id,
+      sourceType: "MANUAL",
+      sourceId: `cash-count:${session.id}`,
+    });
     const snapshot = await tx.cashClosing.create({
       data: {
         tenantId: actor.tenantId,
-        date: new Date(),
+        date: closedAt,
         cashAccountName: account.name,
         expectedCashAmount: expected,
         expectedTotalAmount: expected,
         countedCashAmount: counted,
         differenceAmount: difference,
         createdByUserId: actor.userId,
-        notes: text(input.notes, "Notas", false, 2000),
+        notes: reason,
         status: "closed",
       },
     });
     const closed = await tx.cashSession.update({
       where: { id: session.id },
       data: {
-        closedAt: new Date(),
+        closedAt,
         closedByUserId: actor.userId,
         status: "CLOSED",
         expectedClosingAmount: expected,
@@ -521,6 +604,8 @@ export async function cashSession(
       expected: expected.toFixed(2),
       counted: counted.toFixed(2),
       difference: difference.toFixed(2),
+      reason,
+      adjustmentMovementId: adjustment?.id ?? null,
     });
     return closed;
   });

@@ -1,8 +1,9 @@
 import "@/lib/security/server-only";
-import { Prisma } from "@prisma/client";
 import { getPrismaClient } from "@/lib/db/prisma";
 import { appendMovement } from "./accounts";
+import { createSaleRefundObligation } from "./sale-refunds";
 import { captureCard } from "./cards";
+import { settledDocumentAmount } from "@/lib/core/sale-payment-validation";
 import {
   audit,
   financialTransaction,
@@ -24,21 +25,11 @@ export async function prepareTreasuryIntegration(
   userId?: string,
   accountId?: string,
 ): Promise<IntegrationContext | null> {
-  let activation;
-  try {
-    activation = await getPrismaClient().treasuryAccount.findFirst({
+  const activation = await getPrismaClient().treasuryAccount.findFirst({
       where: { tenantId },
       orderBy: { createdAt: "asc" },
       select: { createdAt: true },
     });
-  } catch (error) {
-    if (
-      error instanceof Prisma.PrismaClientKnownRequestError &&
-      error.code === "P2021"
-    )
-      return null;
-    throw error;
-  }
   if (!activation) return null;
   if (!userId) {
     const { getCurrentUser } = await import("@/lib/auth/current-user");
@@ -59,10 +50,9 @@ export async function prepareTreasuryIntegration(
 function methodToAccountType(method: string): "CASH" | "BANK" | "CARD" | null {
   switch (method) {
     case "cash": return "CASH";
-    case "check": return "CASH";
     case "deposit": return "BANK";
     case "transfer": return "BANK";
-    case "debit_card": return "BANK";
+    case "debit_card": return "CARD";
     case "credit_card": return "CARD";
     case "card": return "CARD";
     default: return null;
@@ -76,7 +66,7 @@ async function paymentAccount(
   perPaymentAccountId?: string | null,
 ) {
   const type = methodToAccountType(method);
-  if (!type) return null;
+  if (!type) throw new TreasuryError("Método no disponible para un movimiento efectivo de tesorería.");
   const explicitId = perPaymentAccountId || context.accountId;
   const account = await tx.treasuryAccount.findFirst({
     where: {
@@ -88,8 +78,8 @@ async function paymentAccount(
         : { defaultAccount: true }),
     },
   });
-  if (explicitId && !account)
-    throw new TreasuryError("Cuenta incompatible con el método de pago.");
+  if (!account)
+    throw new TreasuryError("Configure una cuenta activa compatible con el método de pago.");
   return account;
 }
 export async function allocatePayment(
@@ -115,7 +105,8 @@ export async function allocatePayment(
         id: paymentId,
         sale: { tenantId: actor.tenantId, status: { not: "canceled" } },
         amount: { gt: 0 },
-        method: { not: "credit" },
+        method: { notIn: ["credit", "advance", "check"] },
+        reversedAt: null,
         createdAt: { gte: context.activatedAt },
       },
       include: { sale: { include: { treasuryObligation: true } } },
@@ -134,6 +125,7 @@ export async function allocatePayment(
         saleId: payment.saleId,
         obligationId: payment.sale.treasuryObligation?.id,
         salePaymentId: payment.id,
+        reference: payment.referenceNumber ?? payment.voucherNumber,
       });
     return appendMovement(tx, actor, {
       accountId: account.id,
@@ -146,6 +138,7 @@ export async function allocatePayment(
       sourceId: payment.id,
       salePaymentId: payment.id,
       obligationId: payment.sale.treasuryObligation?.id,
+      reference: payment.referenceNumber ?? payment.voucherNumber,
     });
   }
   const payment = await tx.purchasePayment.findFirst({
@@ -158,6 +151,7 @@ export async function allocatePayment(
       },
       amount: { gt: 0 },
       method: { in: ["cash", "transfer"] },
+      reversedAt: null,
       createdAt: { gte: context.activatedAt },
     },
     include: { purchaseDocument: { include: { treasuryObligation: true } } },
@@ -195,7 +189,7 @@ export async function integrateSale(
     include: { payments: true, treasuryObligation: true },
   });
   if (!sale) return;
-  const paid = sale.payments.reduce((sum, p) => sum.plus(p.amount), dec(0)),
+  const paid = await settledDocumentAmount(tx, actor.tenantId, "SALE", sale.id, sale.payments),
     balance = sale.total.minus(paid);
   if (sale.customerId && (balance.gt(0) || sale.treasuryObligation)) {
     const dueDate = sale.treasuryObligation?.dueDate ?? sale.dueDate ?? sale.createdAt;
@@ -228,7 +222,7 @@ export async function integrateSale(
   }
   for (const paymentId of paymentIds) {
     const payment = sale.payments.find((p) => p.id === paymentId);
-    if (payment && payment.amount.gt(0) && payment.method !== "credit")
+    if (payment && payment.amount.gt(0) && !payment.reversedAt && !["credit", "advance"].includes(payment.method))
       await allocatePayment(tx, context, "SALE", payment.id);
   }
 }
@@ -249,7 +243,7 @@ export async function integratePurchase(
     include: { payments: true, treasuryObligation: true },
   });
   if (!purchase) return;
-  const paid = purchase.payments.reduce((sum, p) => sum.plus(p.amount), dec(0));
+  const paid = await settledDocumentAmount(tx, actor.tenantId, "PURCHASE", purchase.id, purchase.payments);
   if (paid.gt(purchase.total))
     throw new TreasuryError("Los pagos de la compra superan su total.");
   const supplier = purchase.supplierId
@@ -290,7 +284,7 @@ export async function integratePurchase(
     });
   }
   for (const payment of purchase.payments)
-    if (payment.amount.gt(0) && ["cash", "transfer"].includes(payment.method))
+    if (payment.amount.gt(0) && !payment.reversedAt && ["cash", "transfer"].includes(payment.method))
       await allocatePayment(tx, context, "PURCHASE", payment.id);
 }
 export async function allocateNewPayment(
@@ -324,20 +318,26 @@ export async function cancelTreasurySource(
   sourceId: string,
 ) {
   const { actor } = context;
+  if (kind === "SALE") {
+    await createSaleRefundObligation(tx, actor, sourceId);
+    const receivable = await tx.treasuryObligation.findFirst({ where: { tenantId: actor.tenantId, saleId: sourceId } });
+    if (receivable) {
+      await lockObligation(tx, actor.tenantId, receivable.id);
+      await tx.treasuryObligation.update({ where: { id: receivable.id, tenantId: actor.tenantId }, data: { status: "CANCELLED", balance: dec(0) } });
+      await audit(tx, actor, "obligation_cancelled_with_source", "TreasuryObligation", receivable.id);
+    }
+    return;
+  }
   const obligation = await tx.treasuryObligation.findFirst({
     where: {
       tenantId: actor.tenantId,
-      ...(kind === "SALE"
-        ? { saleId: sourceId }
-        : { purchaseDocumentId: sourceId }),
+      purchaseDocumentId: sourceId,
     },
   });
   const movements = await tx.treasuryMovement.count({
     where: {
       tenantId: actor.tenantId,
-      ...(kind === "SALE"
-        ? { salePayment: { saleId: sourceId } }
-        : { purchasePayment: { purchaseDocumentId: sourceId } }),
+      purchasePayment: { purchaseDocumentId: sourceId },
     },
   });
   if (movements || obligation?.paidAmount.gt(0))
@@ -360,52 +360,14 @@ export async function cancelTreasurySource(
     );
   }
 }
-// SRI has already confirmed the cancellation. Compensate linked collections
-// in the caller's transaction; never require a browser session for a worker.
+// SRI confirmation cancels the receivable; money stays until an evidenced refund.
 export async function reverseSriCancelledSaleTreasury(tx: Tx, actor: Actor, saleId: string) {
   await lock(tx, "LightweightSale", actor.tenantId, [saleId]);
+  await createSaleRefundObligation(tx, actor, saleId);
   const obligation = await tx.treasuryObligation.findFirst({ where: { tenantId: actor.tenantId, saleId } });
-  if (obligation) await lockObligation(tx, actor.tenantId, obligation.id);
-  const cards = await tx.cardTransaction.findMany({ where: { tenantId: actor.tenantId, saleId } });
-  if (cards.length) await lock(tx, "CardTransaction", actor.tenantId, cards.map((c) => c.id));
-  // A settled card requires its linked bank/fee refund flow, not a reversal
-  // against the empty pending-card account.
-  if (cards.some((c) => c.status === "SETTLED")) {
-    throw new TreasuryError("La venta tiene tarjetas acreditadas. Requiere una devolución vinculada antes de finalizar la anulación SRI.", 409);
-  }
-  if (obligation && (await tx.advanceApplication.count({ where: { tenantId: actor.tenantId, obligationId: obligation.id } }) ||
-      await tx.postdatedCheck.count({ where: { tenantId: actor.tenantId, obligationId: obligation.id, status: { not: "CANCELLED" } } }))) {
-    throw new TreasuryError("La venta tiene anticipos o cheques vinculados. Requiere una devolución vinculada.", 409);
-  }
-  const movements = await tx.treasuryMovement.findMany({
-    where: { tenantId: actor.tenantId, OR: [
-      { salePayment: { saleId } },
-      ...(obligation ? [{ obligationId: obligation.id }] : []),
-    ] },
-    include: { reversal: true },
-    orderBy: { id: "asc" },
-  });
-  for (const movement of movements) {
-    await lock(tx, "TreasuryMovement", actor.tenantId, [movement.id]);
-    if (movement.reversal || movement.status === "CANCELLED") continue;
-    if (movement.direction !== "IN" || !["SALE_COLLECTION", "CARD_COLLECTION"].includes(movement.movementType)) {
-      throw new TreasuryError("El cobro requiere una devolución vinculada.", 409);
-    }
-    await appendMovement(tx, actor, {
-      accountId: movement.accountId, amount: movement.amount, date: new Date(),
-      direction: "OUT", movementType: "ADJUSTMENT", sourceType: "REVERSAL",
-      sourceId: movement.id, reversalOfId: movement.id,
-      description: "Reverso por anulación confirmada del SRI",
-    });
-    await tx.treasuryMovement.update({ where: { id: movement.id, tenantId: actor.tenantId }, data: {
-      cancelledByUserId: actor.userId, cancelledAt: new Date(), cancellationReason: "Anulación confirmada del SRI",
-    } });
-  }
-  for (const card of cards) {
-    if (card.status === "PENDING") await tx.cardTransaction.update({ where: { id: card.id, tenantId: actor.tenantId }, data: { status: "CANCELLED" } });
-  }
   if (obligation && obligation.status !== "CANCELLED") {
-    await tx.treasuryObligation.update({ where: { id: obligation.id, tenantId: actor.tenantId }, data: { status: "CANCELLED", balance: dec(0), paidAmount: dec(0) } });
+    await lockObligation(tx, actor.tenantId, obligation.id);
+    await tx.treasuryObligation.update({ where: { id: obligation.id, tenantId: actor.tenantId }, data: { status: "CANCELLED", balance: dec(0) } });
     await audit(tx, actor, "obligation_cancelled_with_source", "TreasuryObligation", obligation.id);
   }
 }

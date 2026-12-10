@@ -246,7 +246,7 @@ export async function treasuryOptions(
 ) {
   const db = getPrismaClient(),
     search = text(params.get("q"), "Búsqueda", false) ?? "";
-  const [accounts, customers, suppliers, users] = await Promise.all([
+  const [accounts, customers, suppliers, users, accountingAccounts, accountingSettings] = await Promise.all([
     db.treasuryAccount.findMany({
       where: { tenantId, active: true },
       orderBy: { name: "asc" },
@@ -291,8 +291,10 @@ export async function treasuryOptions(
       select: { user: { select: { id: true, name: true } } },
       take: 100,
     }),
+    db.accountingAccount.findMany({ where: { tenantId, active: true, allowsPosting: true, isGroup: false }, select: { id: true, code: true, name: true, rootType: true }, orderBy: { code: "asc" }, take: 1000 }),
+    db.accountingSettings.findUnique({ where: { tenantId } }),
   ]);
-  return { accounts, customers, suppliers, users: users.map((m) => m.user) };
+  return { accounts, customers, suppliers, accountingAccounts, autoPostingEnabled: accountingSettings?.autoPostingEnabled === true, users: users.map((m) => m.user) };
 }
 export async function listOther(
   tenantId: string,

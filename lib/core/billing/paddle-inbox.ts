@@ -7,6 +7,7 @@ import { buildPaddleSubscriptionSnapshot, PaddleSyncError, syncPaddleSubscriptio
 
 export type VerifiedPaddleEvent = { eventId: string; eventType: string; occurredAt: string; data: Record<string, unknown> };
 const supported = new Set(["subscription.created", "subscription.activated", "subscription.updated", "subscription.past_due", "subscription.paused", "subscription.canceled"]);
+const auditOnly = new Set(["adjustment.created", "adjustment.updated", "transaction.payment_failed"]);
 
 // Persist only data used for mapping and state, never the raw body, customer details or cid token.
 export async function receivePaddleEvent(event: VerifiedPaddleEvent) {
@@ -23,6 +24,8 @@ export async function receivePaddleEvent(event: VerifiedPaddleEvent) {
     } else if (event.eventType === "transaction.completed") {
       const items = event.data.items as Array<{ price?: { id?: string }; priceId?: string; quantity?: number }>;
       payload = { id: String(event.data.id ?? ""), subscriptionId: String(event.data.subscriptionId ?? ""), customerId: String(event.data.customerId ?? ""), status: String(event.data.status ?? ""), checkoutIntentId: intent?.id ?? null, prices: (items ?? []).map((item) => ({ id: item.price?.id ?? item.priceId ?? "", quantity: item.quantity ?? 0 })) };
+    } else if (auditOnly.has(event.eventType)) {
+      payload = { id: String(event.data.id ?? ""), subscriptionId: String(event.data.subscriptionId ?? ""), action: String((event.data as Record<string, unknown>).action ?? ""), reason: String((event.data as Record<string, unknown>).reason ?? ""), status: String(event.data.status ?? ""), auditOnly: true };
     } else payload = { ignored: true };
   } catch { payload = { invalidCode: "PADDLE_PAYLOAD_INVALID" }; }
   const result = await prisma.billingWebhookEvent.createMany({ data: [{ provider: "PADDLE", externalEventId: event.eventId, eventType: event.eventType, environment: getPaddleEnvironment(), occurredAt, payload, status: "received" }], skipDuplicates: true });
@@ -84,6 +87,7 @@ export async function processPaddleInbox(limit = 10, options: { retryFailedEvent
           const snapshot = { ...payload, environment: row.environment, occurredAt: row.occurredAt!, subscriptionCreatedAt: payload.subscriptionCreatedAt ? new Date(String(payload.subscriptionCreatedAt)) : undefined, currentPeriodStartsAt: payload.currentPeriodStartsAt ? new Date(String(payload.currentPeriodStartsAt)) : null, currentPeriodEndsAt: payload.currentPeriodEndsAt ? new Date(String(payload.currentPeriodEndsAt)) : null } as PaddleSubscriptionSnapshot;
           outcome = await syncPaddleSubscriptionTx(tx, snapshot);
         } else if (row.eventType === "transaction.completed") outcome = await confirmTransaction(tx, payload, row.environment!, row.occurredAt!);
+        else if (auditOnly.has(row.eventType)) outcome = "audit_logged";
         await tx.billingWebhookAttempt.create({ data: { eventId: row.id, attempt: row.attempts + 1, result: outcome } });
         await tx.billingWebhookEvent.update({ where: { id: row.id }, data: { status: "processed", processedAt: new Date(), errorMessage: null, lockToken: null, lockedAt: null } });
         return outcome;

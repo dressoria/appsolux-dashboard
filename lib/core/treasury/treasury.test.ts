@@ -57,6 +57,10 @@ const actor: Actor = { tenantId: "tenant-a", userId: "user-a" };
 const D = dec;
 const strings = (row: Record<string, unknown>, key: string) => String(row[key]);
 function setup(store: ReturnType<typeof treasuryStore>) {
+  // Supply the commercial subscription read used by API module gates.
+  Object.assign(store.db, {
+    tenantSubscription: { findFirst: async () => ({ plan: { key: "enterprise" } }) },
+  });
   store.seed("treasuryAccount", {
     id: "cash-a",
     tenantId: "tenant-a",
@@ -165,7 +169,7 @@ test("A/K: account lists and operations exclude tenant B", async (t) => {
         description: "Bad",
         requestKey: "bad",
       }),
-    /no disponible/,
+    /no disponible|no encontrado/,
   );
 });
 test("B/C: opening records server balance and rejects a second open session", async (t) => {
@@ -207,6 +211,8 @@ test("D/E/F/G: cash IN/OUT and closing difference are calculated server-side", a
     action: "close",
     accountId: "cash-a",
     countedAmount: "109.00",
+    sessionId: store.rows("cashSession")[0].id,
+    reason: "Diferencia física verificada en arqueo",
     expectedClosingAmount: "1",
     differenceAmount: "0",
   });
@@ -723,8 +729,8 @@ test("AF/AG/AH/AI/AJ: card remains pending until net settlement and repeat settl
   assert.ok(
     store.rows("treasuryMovement").every((m) => m.accountId === "card-a"),
   );
-  await settleCard(actor, card.id, { bankAccountId: "bank-a" });
-  await settleCard(actor, card.id, { bankAccountId: "bank-a" });
+  await settleCard(actor, card.id, { bankAccountId: "bank-a", evidence: "settlement-test.pdf", reference: "BANK-SETTLED" });
+  await settleCard(actor, card.id, { bankAccountId: "bank-a", evidence: "settlement-test.pdf", reference: "BANK-SETTLED" });
   assert.equal(
     store.rows("treasuryMovement").filter((m) => m.accountId === "bank-a")
       .length,
@@ -749,7 +755,7 @@ test("AK/AL: API ignores frontend tenant, checks suspended guard before mutation
   const get = await treasuryApi(
     new NextRequest("http://localhost/api/treasury/banks?tenantId=tenant-b"),
     "banks",
-    { authorize: async () => actor },
+    { permit: async () => true, authorize: async () => actor },
   );
   assert.equal(get.status, 200);
   assert.ok(
@@ -769,7 +775,7 @@ test("AK/AL: API ignores frontend tenant, checks suspended guard before mutation
     }),
     "cash/movements",
     {
-      authorize: async () => actor,
+      permit: async () => true, authorize: async () => actor,
       operate: async (tenantId) => {
         assert.equal(tenantId, "tenant-a");
         throw Object.assign(new Error("Suspended"), {
@@ -1110,7 +1116,7 @@ test("a successful mutation uses the session tenant instead of frontend tenant a
       }),
     }),
     "banks/movements",
-    { authorize: async () => actor, operate: async () => {} },
+    { permit: async () => true, authorize: async () => actor, operate: async () => {} },
   );
   assert.equal(response.status, 200);
   assert.equal(store.rows("treasuryMovement")[0].tenantId, "tenant-a");

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -30,7 +30,7 @@ export type PaymentEntry = {
 type Props = {
   method: string;
   accounts: TreasuryAccountOption[];
-  invoiceTotal: number;
+  invoiceTotal?: number;
   pendingAmount: number;
   customerName: string | null;
   hasCustomer: boolean;
@@ -128,13 +128,13 @@ const METHOD_CONFIG: Record<string, {
   },
 };
 
-export function PaymentModal({ method, accounts, invoiceTotal, pendingAmount, customerName, hasCustomer, onSave, onClose }: Props) {
+export function PaymentModal({ method, accounts, pendingAmount, customerName, hasCustomer, onSave, onClose }: Props) {
   const config = METHOD_CONFIG[method];
-  if (!config) return null;
 
+  const accountType = config?.accountType ?? null;
   const filteredAccounts = useMemo(
-    () => config.accountType ? accounts.filter((a) => a.type === config.accountType) : [],
-    [accounts, config.accountType],
+    () => accountType ? accounts.filter((a) => a.type === accountType) : [],
+    [accounts, accountType],
   );
 
   const [accountId, setAccountId] = useState(() =>
@@ -149,17 +149,17 @@ export function PaymentModal({ method, accounts, invoiceTotal, pendingAmount, cu
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   });
 
-  useEffect(() => {
-    if (filteredAccounts.length === 1 && !accountId) {
-      setAccountId(filteredAccounts[0].id);
-    }
-  }, [filteredAccounts, accountId]);
+  const resolvedAccountId = filteredAccounts.length === 1 && accountId === ""
+    ? filteredAccounts[0].id
+    : accountId;
 
-  const selectedAccount = filteredAccounts.find((a) => a.id === accountId);
+  const selectedAccount = filteredAccounts.find((a) => a.id === resolvedAccountId);
+
+  if (!config) return null;
 
   function canSave(): boolean {
     if (amount <= 0) return false;
-    if (config.accountType && !accountId) return false;
+    if (config.accountType && !resolvedAccountId) return false;
     if (config.requiresReference && !referenceNumber.trim()) return false;
     if (config.requiresBatch && !batchNumber.trim()) return false;
     if (config.requiresVoucher && !voucherNumber.trim()) return false;
@@ -172,7 +172,7 @@ export function PaymentModal({ method, accounts, invoiceTotal, pendingAmount, cu
     if (!canSave()) return;
     onSave({
       method,
-      accountId: accountId || "",
+      accountId: resolvedAccountId || "",
       accountName: selectedAccount?.name ?? (method === "credit" ? "Crédito" : ""),
       amount,
       referenceNumber: referenceNumber.trim(),
@@ -195,7 +195,7 @@ export function PaymentModal({ method, accounts, invoiceTotal, pendingAmount, cu
                 <Label>{config.accountLabel}</Label>
                 <select
                   className="mt-1 h-9 w-full rounded-lg border px-3 text-sm"
-                  value={accountId}
+                  value={resolvedAccountId}
                   onChange={(e) => setAccountId(e.target.value)}
                 >
                   <option value="">— Seleccionar —</option>

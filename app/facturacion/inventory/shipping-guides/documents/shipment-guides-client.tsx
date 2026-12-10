@@ -3,6 +3,7 @@
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import Link from "next/link";
+import { SriDocumentActions } from "@/components/appsolux/sri/sri-document-actions";
 
 type ShipmentGuide = {
   id: string;
@@ -17,6 +18,9 @@ type ShipmentGuide = {
   createdAt: string;
   vehicle: { plate: string } | null;
   items: Array<{ id: string }>;
+  sriDocumentId: string | null;
+  sriStatus: string | null;
+  sriEmailStatus: string | null;
 };
 
 const STATUS_LABELS: Record<string, { label: string; className: string }> = {
@@ -55,12 +59,13 @@ export function ShipmentGuidesClient({
                 <th className="px-4 py-3 text-center font-medium">Productos</th>
                 <th className="px-4 py-3 text-center font-medium">Estado</th>
                 <th className="px-4 py-3 text-left font-medium">Fecha</th>
+                <th className="px-4 py-3 text-left font-medium">Acciones</th>
               </tr>
             </thead>
             <tbody>
               {initialGuides.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="px-4 py-8 text-center text-muted-foreground">
+                  <td colSpan={9} className="px-4 py-8 text-center text-muted-foreground">
                     No hay guías de remisión.
                   </td>
                 </tr>
@@ -81,6 +86,17 @@ export function ShipmentGuidesClient({
                         </span>
                       </td>
                       <td className="px-4 py-2 text-xs">{new Date(g.createdAt).toLocaleDateString("es-EC")}</td>
+                      <td className="px-4 py-2">
+                        {g.sriDocumentId && g.sriStatus ? (
+                          <SriDocumentActions
+                            documentId={g.sriDocumentId}
+                            status={g.sriStatus}
+                            documentType="REFERRAL_GUIDE"
+                            emailStatus={g.sriEmailStatus ?? undefined}
+                            emitRoute="/api/sri/documents/from-remission-guide"
+                          />
+                        ) : null}
+                      </td>
                     </tr>
                   );
                 })

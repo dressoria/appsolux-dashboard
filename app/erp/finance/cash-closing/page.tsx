@@ -131,7 +131,7 @@ export default async function ErpFinanceCashClosingPage({
             </h1>
             <p className="mt-2 text-muted-foreground">
               Cuadra el efectivo esperado del dia contra el arqueo fisico y
-              guarda el cierre en Appsolux Core DB.
+              guarda el cierre en Facturom Core DB.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">

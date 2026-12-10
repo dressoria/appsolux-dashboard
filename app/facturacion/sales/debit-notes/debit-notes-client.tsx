@@ -5,6 +5,7 @@ import { ChevronLeft, ChevronRight, Search } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SriDocumentActions } from "@/components/appsolux/sri/sri-document-actions";
 
 type NoteRow = {
   id: string;
@@ -14,6 +15,9 @@ type NoteRow = {
   total: string;
   status: string;
   sourceInvoiceNumber: string | null;
+  sriDocumentId: string | null;
+  sriStatus: string | null;
+  sriEmailStatus: string | null;
 };
 
 const STATUS_LABELS: Record<string, string> = {
@@ -136,9 +140,34 @@ export function DebitNotesClient() {
                     </span>
                   </td>
                   <td className="px-4 py-3">
-                    {n.status === "DRAFT" && (
-                      <Button variant="ghost" size="sm" className="text-red-600" onClick={() => handleCancel(n.id)}>Cancelar</Button>
-                    )}
+                    <div className="flex items-center gap-1">
+                      {n.status === "DRAFT" && !n.sriDocumentId && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="text-blue-600 text-xs"
+                          onClick={async () => {
+                            await fetch(`/api/facturacion/debit-notes/${n.id}/emit-sri`, { method: "POST", headers: { "Content-Type": "application/json" } });
+                            fetchNotes();
+                          }}
+                        >
+                          Emitir SRI
+                        </Button>
+                      )}
+                      {n.sriDocumentId && n.sriStatus && (
+                        <SriDocumentActions
+                          documentId={n.sriDocumentId}
+                          status={n.sriStatus}
+                          documentType="DEBIT_NOTE"
+                          emailStatus={n.sriEmailStatus ?? undefined}
+                          applyEffectsRoute={`/api/facturacion/debit-notes/${n.id}/apply-effects`}
+                          onActionComplete={fetchNotes}
+                        />
+                      )}
+                      {n.status === "DRAFT" && (
+                        <Button variant="ghost" size="sm" className="text-red-600 text-xs" onClick={() => handleCancel(n.id)}>Cancelar</Button>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))

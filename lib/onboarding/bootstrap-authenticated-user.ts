@@ -7,6 +7,7 @@ import { getPrismaClient } from "@/lib/db/prisma";
 import type { TaxIdentificationType } from "@/lib/onboarding/ecuador-identification";
 import { normalizeEcuadorIdentification } from "@/lib/onboarding/ecuador-identification";
 import { canStartTrial } from "@/lib/core/billing-access-policy";
+import { TRIAL_DURATION_DAYS } from "@/lib/core/trial-config";
 
 export class OnboardingCompanyAlreadyRegisteredError extends Error {
   readonly code = "COMPANY_ALREADY_REGISTERED";
@@ -23,8 +24,6 @@ export class OnboardingTrialAlreadyConsumedError extends Error {
     super("Ya utilizaste una prueba gratuita. Usa tu empresa existente o elige un plan.");
   }
 }
-
-const TRIAL_DURATION_DAYS = 7;
 
 type BootstrapAuthenticatedUserInput = {
   legalProof?: unknown;

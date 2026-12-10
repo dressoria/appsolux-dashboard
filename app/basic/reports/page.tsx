@@ -20,7 +20,7 @@ export default async function BasicReportsPage() {
     return (
       <BasicModuleShell
         title="Reportes basicos"
-        description="Indicadores simples desde Appsolux Core DB."
+        description="Indicadores simples desde Facturom Core DB."
         activeHref={routes.basicReports}
       >
         <p className="text-muted-foreground">Sesion requerida.</p>

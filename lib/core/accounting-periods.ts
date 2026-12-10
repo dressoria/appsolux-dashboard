@@ -59,7 +59,7 @@ export async function updatePeriodStatus(
     throw new Error("Un período bloqueado no se puede reabrir");
   }
 
-  return prisma.accountingPeriod.update({
+  const result = await prisma.accountingPeriod.update({
     where: { id: periodId },
     data: {
       status,
@@ -68,6 +68,21 @@ export async function updatePeriodStatus(
         : {}),
     },
   });
+
+  if (period.status === "CLOSED" && status === "OPEN") {
+    await prisma.auditLog.create({
+      data: {
+        tenantId,
+        userId,
+        action: "accounting.period_reopened",
+        entityType: "AccountingPeriod",
+        entityId: periodId,
+        metadata: { year: period.year, month: period.month, previousStatus: period.status },
+      },
+    });
+  }
+
+  return result;
 }
 
 export async function createPeriod(

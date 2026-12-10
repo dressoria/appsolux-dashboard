@@ -16,7 +16,7 @@ test.before(async () => {
 const D = (v: number) => new Prisma.Decimal(v);
 const confirmation = { sriConfirmed: true as const, workerId: "worker-a" };
 function setup(t: TestContext, status = "SUBMITTED") {
-  const store = treasuryStore(t, ["sriDocument", "sriCancellationRequest", "purchaseSriCredential", "lightweightProduct", "lightweightStockMovement", "inventoryWarehouse", "inventoryMovement", "inventoryStockBalance", "accountingJournalEntry", "accountingJournalLine"]);
+  const store = treasuryStore(t, ["sriDocument", "sriCancellationRequest", "purchaseSriCredential", "lightweightProduct", "lightweightStockMovement", "inventoryWarehouse", "inventoryMovement", "inventoryStockBalance", "accountingJournalEntry", "accountingJournalLine", "accountingAccount", "accountingAccountMapping", "accountingPeriod", "saleRefundObligation", "saleRefund"]);
   store.seed("sriDocument", { id: "doc-a", status: "AUTHORIZED", documentType: "INVOICE", sourceType: "BASIC_SALE", sourceId: "sale-a", customerIdentification: "1790000000001", issuedAt: new Date(), submissionJobs: [] });
   store.seed("sriCancellationRequest", { id: "request-a", sriDocumentId: "doc-a", status, workerId: "worker-a", requestedByUserId: "user-a" });
   store.seed("purchaseSriCredential", { status: "VERIFIED" });
@@ -29,6 +29,9 @@ function setup(t: TestContext, status = "SUBMITTED") {
   return store;
 }
 function seedJournal(store: ReturnType<typeof setup>) {
+  for (const [id, rootType] of [["receivable", "ASSET"], ["customer-liability", "LIABILITY"]]) store.seed("accountingAccount", { id, rootType, active: true, allowsPosting: true, isGroup: false });
+  store.seed("accountingAccountMapping", { key: "CUSTOMER_RECEIVABLE_LOCAL", accountId: "receivable" });
+  store.seed("accountingAccountMapping", { key: "CUSTOMER_ADVANCE_LOCAL", accountId: "customer-liability" });
   store.seed("accountingJournalEntry", { id: "entry-a", number: "ASICOM-000000001", description: "Venta", sourceType: "SALE", sourceId: "sale-a", status: "POSTED", totalDebit: D(115), totalCredit: D(115), lines: [
     { accountId: "receivable", debit: D(115), credit: D(0) },
     { accountId: "income", debit: D(0), credit: D(115) },
@@ -167,17 +170,19 @@ function seedCollection(store: ReturnType<typeof setup>, type: "BANK" | "CARD" =
   store.seed("lightweightPayment", { id: "payment-a", saleId: "sale-a", amount: D(115), method: type === "CARD" ? "card" : "transfer" });
   store.seed("treasuryMovement", { id: "collection-a", accountId: "collection-account", salePaymentId: "payment-a", direction: "IN", movementType: type === "CARD" ? "CARD_COLLECTION" : "SALE_COLLECTION", sourceType: "SALE_PAYMENT", sourceId: "payment-a", amount: D(115) });
   store.seed("treasuryObligation", { id: "obligation-a", saleId: "sale-a", status: "PAID", originalAmount: D(115), paidAmount: D(115), balance: D(0) });
-  if (type === "CARD") store.seed("cardTransaction", { id: "card-a", saleId: "sale-a", status: "PENDING", cardAccountId: "collection-account" });
+  if (type === "CARD") store.seed("cardTransaction", { id: "card-a", saleId: "sale-a", status: "PENDING", cardAccountId: "collection-account", sourceId: "payment-a", grossAmount: D(115) });
 }
-test("concurrent confirmations reverse a paid sale's treasury collection only once without a web session", async (t) => {
+test("concurrent confirmations retain original collection and create one pending refund without a web session", async (t) => {
   const store = setup(t); seedCollection(store);
   await Promise.all([cancellation.finalizeSriInvoiceCancellation("tenant-a", "request-a", confirmation), cancellation.finalizeSriInvoiceCancellation("tenant-a", "request-a", confirmation)]);
   const movements = store.rows("treasuryMovement");
-  assert.equal(movements.length, 2);
-  const reversal = movements.find((m) => m.sourceType === "REVERSAL")!;
-  assert.equal(reversal.reversalOfId, "collection-a"); assert.equal(reversal.direction, "OUT"); assert.equal(Number(reversal.amount), 115);
+  assert.equal(movements.length, 1);
+  assert.equal(movements[0].id, "collection-a");
+  assert.equal(store.rows("saleRefundObligation").length, 1);
+  assert.equal(Number(store.rows("saleRefundObligation")[0].collectedAmount), 115);
+  assert.equal(Number(store.rows("saleRefundObligation")[0].refundedAmount ?? 0), 0);
   assert.equal(store.rows("treasuryObligation")[0].status, "CANCELLED");
-  assert.equal(Number(store.rows("treasuryObligation")[0].paidAmount), 0);
+  assert.equal(Number(store.rows("treasuryObligation")[0].paidAmount), 115);
 });
 test("later accounting failure also rolls back treasury compensation", async (t) => {
   const store = setup(t); seedCollection(store); seedJournal(store); store.failAfter("accountingJournalLine", 0);
@@ -186,23 +191,29 @@ test("later accounting failure also rolls back treasury compensation", async (t)
   assert.equal(store.rows("treasuryObligation")[0].status, "PAID");
   assert.equal(store.rows("sriDocument")[0].status, "AUTHORIZED");
 });
-test("pending card collection is compensated and canceled once", async (t) => {
+test("pending card collections require settlement without changing historical records", async (t) => {
   const store = setup(t); seedCollection(store, "CARD");
-  await cancellation.finalizeSriInvoiceCancellation("tenant-a", "request-a", confirmation);
-  await cancellation.finalizeSriInvoiceCancellation("tenant-a", "request-a", confirmation);
-  assert.equal(store.rows("cardTransaction")[0].status, "CANCELLED");
-  assert.equal(store.rows("treasuryMovement").length, 2);
+  await assert.rejects(cancellation.finalizeSriInvoiceCancellation("tenant-a", "request-a", confirmation), /acreditadas/);
+  assert.equal(store.rows("cardTransaction")[0].status, "PENDING");
+  assert.equal(store.rows("treasuryMovement").length, 1);
+  assert.equal(store.rows("sriCancellationRequest")[0].status, "SUBMITTED");
 });
-test("settled cards and applied advances fail atomically for linked refund handling", async (t) => {
+test("settled cards are preserved and create a pending refund, never a fictitious outflow", async (t) => {
   const store = setup(t); seedCollection(store, "CARD");
   await store.db.cardTransaction.update({ where: { id: "card-a" }, data: { status: "SETTLED" } });
-  await assert.rejects(cancellation.finalizeSriInvoiceCancellation("tenant-a", "request-a", confirmation), /tarjetas acreditadas/);
+  await cancellation.finalizeSriInvoiceCancellation("tenant-a", "request-a", confirmation);
+  assert.equal(store.rows("cardTransaction")[0].status, "SETTLED");
   assert.equal(store.rows("treasuryMovement").length, 1);
-  assert.equal(store.rows("lightweightSale")[0].status, "completed");
-  await store.db.cardTransaction.update({ where: { id: "card-a" }, data: { status: "PENDING" } });
+  assert.equal(store.rows("saleRefundObligation").length, 1);
+  assert.equal(store.rows("saleRefund").length, 0);
+  assert.equal(store.rows("lightweightSale")[0].status, "canceled");
+});
+test("applied advances remain blocked pending actual collection reconciliation", async (t) => {
+  const store = setup(t); seedCollection(store);
   store.seed("advanceApplication", { obligationId: "obligation-a" });
   await assert.rejects(cancellation.finalizeSriInvoiceCancellation("tenant-a", "request-a", confirmation), /anticipos o cheques/);
   assert.equal(store.rows("sriCancellationRequest")[0].status, "SUBMITTED");
+  assert.equal(store.rows("treasuryMovement").length, 1);
 });
 
 test("a request cannot finalize a document linked to a different tenant", async (t) => {
@@ -221,6 +232,7 @@ test("two distinct requests for the same invoice cannot duplicate returns or rev
   ]);
   assert.equal(results.filter((r) => r.status === "fulfilled").length, 1);
   assert.equal(store.rows("lightweightStockMovement").length, 1);
-  assert.equal(store.rows("treasuryMovement").filter((m) => m.sourceType === "REVERSAL").length, 1);
+  assert.equal(store.rows("treasuryMovement").filter((m) => m.sourceType === "REVERSAL").length, 0);
+  assert.equal(store.rows("saleRefundObligation").length, 1);
   assert.equal(store.rows("accountingJournalEntry").filter((e) => e.sourceType === "REVERSAL").length, 1);
 });

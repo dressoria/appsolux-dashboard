@@ -608,10 +608,6 @@ export async function createDraftSriDocumentFromBasicSale({
     where: { tenantId, sourceType: "BASIC_SALE", sourceId: saleId },
     select: { id: true },
   });
-  if (existing) {
-    return { documentId: existing.id, alreadyExists: true };
-  }
-
   const sale = await prisma.lightweightSale.findFirst({
     where: { id: saleId, tenantId },
     include: {
@@ -638,6 +634,9 @@ export async function createDraftSriDocumentFromBasicSale({
     throw new Error(
       "La venta esta cancelada y no puede prepararse como comprobante.",
     );
+  if (existing) {
+    return { documentId: existing.id, alreadyExists: true };
+  }
   const fiscalCustomer = validateCustomerForSriInvoice(sale.customer);
 
   const profile = await requireResolvedSriTaxRegime(tenantId);
@@ -769,40 +768,57 @@ export async function createDraftSriDocumentFromBasicSale({
     };
   });
 
-  const document = await prisma.sriDocument.create({
-    data: {
-      tenantId,
-      sourceType: "BASIC_SALE",
-      sourceId: saleId,
-      documentType: "INVOICE",
-      status: "DRAFT",
-      environment: profile.environment,
-      establishmentId: establishment.id,
-      issuePointId: issuePoint.id,
-      customerName: fiscalCustomer.name,
-      customerIdentification: fiscalCustomer.identification,
-      customerIdentificationType: fiscalCustomer.identificationType,
-      customerEmail:
-        [sale.customer?.email, ...(sale.customer?.additionalEmails ?? [])].find(
-          (value) => value && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value),
-        ) ?? null,
-      customerPhone:
-        [sale.customer?.phone, ...(sale.customer?.phoneNumbers ?? [])].find(
-          (value) => value?.trim(),
-        ) ?? null,
-      subtotal: new Prisma.Decimal(sriSubtotal),
-      taxTotal: new Prisma.Decimal(sriTaxTotal),
-      discountTotal: new Prisma.Decimal(sriDiscountTotal),
-      grandTotal: new Prisma.Decimal(sriSubtotal + sriTaxTotal),
-      sriPaymentCode: allPayments.length <= 1 ? sriPaymentCode : (sriPaymentRecords[0]?.sriPaymentCode ?? sriPaymentCode),
-      commercialPaymentMethod,
-      lines: { create: lines },
-      sriPayments: allPayments.length > 0 ? { create: sriPaymentRecords } : undefined,
-    },
-    select: { id: true },
-  });
+  return prisma.$transaction(async (tx) => {
+    // Share the sale lock with cancelSale: a cancelled sale cannot acquire a
+    // newly created electronic document after the cancellation guard ran.
+    await tx.$queryRaw`SELECT "id" FROM "LightweightSale" WHERE "id"=${saleId} AND "tenantId"=${tenantId} FOR UPDATE`;
+    const currentSale = await tx.lightweightSale.findFirst({
+      where: { id: saleId, tenantId },
+      select: { status: true },
+    });
+    if (!currentSale || currentSale.status === "canceled") {
+      throw new Error("La venta esta cancelada o no existe y no puede prepararse como comprobante.");
+    }
+    const concurrentDocument = await tx.sriDocument.findFirst({
+      where: { tenantId, sourceType: "BASIC_SALE", sourceId: saleId },
+      select: { id: true },
+    });
+    if (concurrentDocument) return { documentId: concurrentDocument.id, alreadyExists: true };
+    const document = await tx.sriDocument.create({
+        data: {
+          tenantId,
+          sourceType: "BASIC_SALE",
+          sourceId: saleId,
+          documentType: "INVOICE",
+          status: "DRAFT",
+          environment: profile.environment,
+          establishmentId: establishment.id,
+          issuePointId: issuePoint.id,
+          customerName: fiscalCustomer.name,
+          customerIdentification: fiscalCustomer.identification,
+          customerIdentificationType: fiscalCustomer.identificationType,
+          customerEmail:
+            [sale.customer?.email, ...(sale.customer?.additionalEmails ?? [])].find(
+              (value) => value && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value),
+            ) ?? null,
+          customerPhone:
+            [sale.customer?.phone, ...(sale.customer?.phoneNumbers ?? [])].find(
+              (value) => value?.trim(),
+            ) ?? null,
+          subtotal: new Prisma.Decimal(sriSubtotal),
+          taxTotal: new Prisma.Decimal(sriTaxTotal),
+          discountTotal: new Prisma.Decimal(sriDiscountTotal),
+          grandTotal: new Prisma.Decimal(sriSubtotal + sriTaxTotal),
+          sriPaymentCode: allPayments.length <= 1 ? sriPaymentCode : (sriPaymentRecords[0]?.sriPaymentCode ?? sriPaymentCode),
+          commercialPaymentMethod,
+          lines: { create: lines },
+          sriPayments: allPayments.length > 0 ? { create: sriPaymentRecords } : undefined,
+        },
+        select: { id: true },
+      });
 
-  return { documentId: document.id, alreadyExists: false };
+    return { documentId: document.id, alreadyExists: false };
+  });
 }
 
 type ReservedSriDocumentNumbering = {
