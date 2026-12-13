@@ -42,15 +42,19 @@ export async function POST(req: NextRequest) {
     const { action } = body;
 
     if (action === "prepare") {
-      const { version, effectiveAt, directory } = body;
-      const dir = directory || "docs/legal/drafts";
+      const { version, effectiveAt } = body;
+      const dir = resolve(process.cwd(), "docs/legal/drafts");
       const contents: Record<string, string> = {};
 
       const { getLegalOperator } = await import("@/lib/legal/config");
       const operator = getLegalOperator();
 
       for (const doc of legalDocuments) {
-        let text = await readFile(resolve(process.cwd(), dir, `${doc.type}.md`), "utf8");
+        const filePath = resolve(dir, `${doc.type}.md`);
+        if (!filePath.startsWith(dir)) {
+          return NextResponse.json({ error: "Ruta no permitida." }, { status: 400 });
+        }
+        let text = await readFile(filePath, "utf8");
         for (const [key, value] of Object.entries(operator)) {
           if (value) text = text.replaceAll(`{{${key}}}`, value);
         }

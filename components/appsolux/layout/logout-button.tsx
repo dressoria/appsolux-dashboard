@@ -1,22 +1,18 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useClerk } from "@clerk/nextjs";
 
 export function LogoutButton({ inverted = false }: { inverted?: boolean }) {
-  const router = useRouter();
+  const { signOut } = useClerk();
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   async function handleLogout() {
     setIsSubmitting(true);
-
     try {
-      await fetch("/api/auth/logout", {
-        method: "POST",
-      });
-    } finally {
-      router.push("/login");
-      router.refresh();
+      await signOut({ redirectUrl: "/sign-in" });
+    } catch {
+      window.location.href = "/sign-in";
     }
   }
 

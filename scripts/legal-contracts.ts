@@ -13,7 +13,10 @@ async function main() {
     const operator = getLegalOperator();
     const contents: Record<string, string> = {};
     for (const doc of legalDocuments) {
-      let text = await readFile(resolve(option("--directory") || "docs/legal/drafts", `${doc.type}.md`), "utf8");
+      const draftsDir = resolve("docs/legal/drafts");
+      const filePath = resolve(draftsDir, `${doc.type}.md`);
+      if (!filePath.startsWith(draftsDir)) throw new Error(`Ruta no permitida: ${doc.type}`);
+      let text = await readFile(filePath, "utf8");
       for (const [key, value] of Object.entries(operator)) if (value) text = text.replaceAll(`{{${key}}}`, value);
       contents[doc.type] = text;
     }

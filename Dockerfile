@@ -37,6 +37,8 @@ RUN addgroup --system --gid 1001 nodejs \
 # Static assets
 COPY --from=builder /app/public ./public
 COPY --from=builder /app/scripts ./scripts
+# Legal draft templates for the publication pipeline (prepare → approve → publish)
+COPY --from=builder /app/docs/legal/drafts ./docs/legal/drafts
 
 # Standalone output (includes server.js + traced node_modules)
 COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./

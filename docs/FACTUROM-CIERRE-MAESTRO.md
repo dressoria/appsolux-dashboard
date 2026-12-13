@@ -430,3 +430,129 @@ Se rediseñó completamente la página de onboarding (`/onboarding`) siguiendo l
 - No se modificaron empresas existentes.
 - No se inventaron RUC, domicilio, representantes, correos legales, certificaciones, garantías ni políticas empresariales.
 - Identidad visual preservada: #FF0099, #000345, #1E52F1.
+
+## Evidencia del cierre legal y contractual del onboarding
+
+### Hotfix de logout Clerk
+
+- **Causa**: `LogoutButton` llamaba `POST /api/auth/logout` que solo limpiaba Supabase y la cookie `appsolux_session`, sin cerrar la sesión Clerk. Con Clerk como proveedor de autenticación, el usuario permanecía autenticado y al redirigir a `/login` → `/sign-in`, Clerk lo reconocía y lo devolvía al dashboard, creando un bucle potencial.
+- **Corrección**: Reemplazado por `useClerk().signOut({ redirectUrl: "/sign-in" })`. Fallback a `window.location.href` si signOut falla.
+- **Verificación**: El botón ya no llama al endpoint `POST /api/auth/logout`. Redirige directamente a `/sign-in` tras cerrar la sesión Clerk.
+
+### Seguridad: path traversal corregido
+
+- **API admin** (`app/api/admin/legal/route.ts`): Eliminado el parámetro `directory` que permitía leer archivos fuera de `docs/legal/drafts/`. Ahora la ruta está hardcodeada con validación `startsWith`.
+- **CLI** (`scripts/legal-contracts.ts`): Eliminado `--directory`. La ruta a borradores está fija con validación `startsWith(draftsDir)`.
+
+### Docker: borradores incluidos en imagen de producción
+
+- Añadida línea `COPY --from=builder /app/docs/legal/drafts ./docs/legal/drafts` al Dockerfile.
+- Esto permite ejecutar `npm run legal:contracts -- prepare` dentro del contenedor de producción.
+
+### Componente ContractAcceptance mejorado
+
+- Texto de aceptación actualizado para incluir explícitamente la Política de Reembolsos en el reconocimiento.
+- Enlaces a documentos con color `var(--facturom-action)` (#EC008C) para consistencia con el diseño.
+- Casillas con `accent-[var(--facturom-action)]` para consistencia visual.
+- Aviso explícito: "no autoriza publicidad ni otros tratamientos opcionales de datos".
+
+### Páginas legales públicas verificadas
+
+- 6 rutas públicas: `/terminos-y-condiciones`, `/politica-de-privacidad`, `/pagos-y-suscripciones`, `/acuerdo-tratamiento-datos`, `/politica-de-cookies`, `/politica-de-reembolsos`.
+- Todas registradas en `clerk-independent-routes.ts` (accesibles sin sesión).
+- Enlazadas desde: footer público (6 enlaces), sign-up (Términos + Privacidad), onboarding (ContractAcceptance), y cross-links entre documentos.
+- Muestran versión vigente, fecha efectiva, hash SHA-256. No exponen borradores.
+
+### Inventario de placeholders operativos pendientes
+
+Los 6 documentos utilizan 27 tipos de placeholder. 10 se sustituyen automáticamente con variables del operador (`LEGAL_OPERATOR_*` / `LEGAL_SUPPORT_*` / etc.). Los 17 restantes son decisiones operativas que el propietario debe proporcionar antes de que el pipeline pueda aprobar los documentos:
+
+| Placeholder | Documento(s) | Tipo de dato |
+|---|---|---|
+| `{{renewalNotices}}` | terms, payments | Procedimiento de avisos de renovación |
+| `{{refundProcedure}}` | terms, payments | Procedimiento de reembolsos |
+| `{{supportSchedule}}` | terms | Horario y canales de soporte |
+| `{{processingRegister}}` | privacy, dpa | Registro de actividades de tratamiento |
+| `{{subprocessors}}` | privacy, dpa | Lista de subencargados y ubicaciones |
+| `{{securityMeasures}}` | privacy, dpa | Medidas de seguridad verificadas |
+| `{{retentionSchedule}}` | privacy, dpa | Matriz de conservación de datos |
+| `{{internationalTransfers}}` | privacy, dpa | Transferencias internacionales documentadas |
+| `{{rightsProcedure}}` | privacy, dpa | Procedimiento de derechos de titulares |
+| `{{aiAssessment}}` | privacy | Evaluación de IA y tratamiento algorítmico |
+| `{{incidentProcedure}}` | privacy, dpa | Plan de respuesta a incidentes |
+| `{{browserCookieInventory}}` | cookies | Inventario real de cookies en navegador |
+| `{{paddleCookieInventory}}` | cookies | Inventario de cookies de Paddle |
+| `{{transferReviewSchedule}}` | payments | Tiempos de revisión de transferencias |
+| `{{planChangeProcedure}}` | payments | Procedimiento de cambios de plan |
+| `{{taxTreatment}}` | payments | Tratamiento fiscal de pagos directos |
+| `{{exitProcedure}}` | dpa | Procedimiento de salida y eliminación |
+| `{{subprocessorChangeProcedure}}` | dpa | Procedimiento de cambio de subencargados |
+
+**El pipeline de aprobación (`approveLegalDraft`) rechaza documentos con `{{` sin sustituir. Esto es intencional.**
+
+### Comandos de producción (Docker/Ubuntu)
+
+```bash
+# 1. Comprobar datos legales pendientes
+docker exec -it facturom-web node scripts/legal-contracts.ts check
+
+# 2. Validar que los 6 documentos existen
+docker exec -it facturom-web ls docs/legal/drafts/
+
+# 3. Preparar borrador (requiere LEGAL_OPERATOR_* configuradas)
+docker exec -it facturom-web npx tsx scripts/legal-contracts.ts prepare --version "1.0.0"
+# Output: { id: "...", hash: "...", status: "DRAFT", missing: [...] }
+
+# 4. Consultar ID y hash del borrador
+docker exec -it facturom-web npx tsx scripts/legal-contracts.ts check
+
+# 5. Aprobar tras revisión jurídica real
+docker exec -it facturom-web npx tsx scripts/legal-contracts.ts approve \
+  --id "<DRAFT_ID>" \
+  --hash "<DRAFT_HASH>" \
+  --lawyer-reference "Ref. jurídica: [referencia del abogado]" \
+  --review-file /path/to/review.json
+# review.json debe contener: { "operator": true, "subprocessorsAndCountries": true, ... } para las 11 áreas
+
+# 6. Publicar exactamente la versión aprobada
+docker exec -it facturom-web npx tsx scripts/legal-contracts.ts publish \
+  --id "<APPROVED_ID>" \
+  --hash "<APPROVED_HASH>" \
+  --publish-reviewed-contracts
+
+# 7. Verificar endpoint público
+curl -s http://localhost:3000/api/legal/current | jq .
+```
+
+### Resultados de pruebas
+
+- **81/81 tests pasan**: `npm run test:legal-closure` — 14 secciones: §1 Logout (4), §2 Documentos (8), §3 Aceptación (9), §4 Páginas públicas (8), §5 Configuración (6), §6 Pipeline (8), §7 Admin API (4), §8 Docker (4), §9 Registro (8), §10 Formulario (7), §11 Proxy (3), §12 Restricciones (6), §13 Placeholders (2), §14 Catálogo (4).
+- **64/64 tests del rediseño de onboarding**: sin regresiones.
+- **TypeScript**: 0 errores.
+- **ESLint** (archivos modificados): 0 errores, 0 warnings.
+- **Build Next.js**: exitoso.
+
+### Archivos modificados en cierre legal
+
+| Archivo | Acción |
+|---|---|
+| `components/appsolux/layout/logout-button.tsx` | Modificado (Clerk signOut en lugar de API custom) |
+| `app/api/admin/legal/route.ts` | Modificado (eliminado parámetro directory, path traversal fix) |
+| `scripts/legal-contracts.ts` | Modificado (eliminado --directory, path traversal fix) |
+| `components/appsolux/legal/contract-acceptance.tsx` | Modificado (texto actualizado, estilos mejorados) |
+| `Dockerfile` | Modificado (incluye docs/legal/drafts en imagen) |
+| `lib/core/legal-contractual-closure.test.ts` | Creado (81 tests) |
+| `package.json` | Modificado (script test:legal-closure) |
+
+### Restricciones cumplidas
+
+- No se hizo commit, push ni despliegue.
+- No se cambiaron precios ni planes.
+- Trial sin cambios (7 días).
+- No se modificó Facturom Mobile.
+- No se activó Paddle Live.
+- No se realizaron cobros reales.
+- No se eliminó el bloqueo contractual cuando falta una publicación válida.
+- No se crearon aprobaciones ficticias ni se marcaron áreas como revisadas automáticamente.
+- No se inventaron datos empresariales, plazos, proveedores ni políticas.
+- Las 72 migraciones existentes no fueron modificadas. 0 migraciones nuevas.
