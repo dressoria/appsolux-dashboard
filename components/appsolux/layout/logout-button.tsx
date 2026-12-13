@@ -10,9 +10,9 @@ export function LogoutButton({ inverted = false }: { inverted?: boolean }) {
   async function handleLogout() {
     setIsSubmitting(true);
     try {
-      await signOut({ redirectUrl: "/sign-in" });
+      await signOut({ redirectUrl: "/" });
     } catch {
-      window.location.href = "/sign-in";
+      setIsSubmitting(false);
     }
   }
 

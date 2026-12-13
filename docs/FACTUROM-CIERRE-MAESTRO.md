@@ -1,6 +1,6 @@
 # FACTUROM — Registro maestro de cierre
 
-Fecha de actualización: 2026-12-09 (America/Guayaquil). Última fase cerrada: 9. Fuente permanente de seguimiento. No eliminar ni declarar resuelto un pendiente sin evidencia; al cerrar una fase, actualizar estado, evidencia y siguiente paso. Trabajo local: sin commit, push ni despliegue.
+Fecha de actualización: 2026-12-13 (America/Guayaquil). Última fase cerrada: 9. Tarea C (documentación contractual) en curso. Fuente permanente de seguimiento. No eliminar ni declarar resuelto un pendiente sin evidencia; al cerrar una fase, actualizar estado, evidencia y siguiente paso. Trabajo local: sin commit, push ni despliegue.
 
 ## Fases y evidencia conservada
 
@@ -58,7 +58,7 @@ Informes originales de agentes que deben conservarse, sin sustituir al informe u
 | Dominio `app.facturom.com` | Pendiente de validación | Verificar DNS, TLS, redirecciones y funcionamiento del dominio al preparar despliegue. |
 | Backups y recuperación | Pendiente | Verificar backups y ejecutar restauración de prueba con evidencia. |
 | Paddle Live | Auditado Fase 7, pendiente activación | Integración completa verificada (14 ítems ciclo de vida, 9 seguridad webhook). Checklist de activación en `docs/fase-7-paddle-live-checklist.md`. Pendiente: configuración Live en Paddle Dashboard, 9 env vars, compra de prueba real. No activar cobros reales sin aprobar todas las verificaciones. |
-| Documentos legales | Auditado Fase 8, admin API creada | Pipeline completo (draft→approve→publish con SHA-256). 6 documentos redactados (incluye refunds.md creado). Admin API en `/api/admin/legal` para prepare/approve/publish. 21 marcadores identificados (13 env vars + 8 decisiones propietario). Bloqueado por: env vars, decisiones, revisión jurídica. `docs/fase-8-pendientes-propietario.md`. |
+| Documentos legales | Tarea C: revisión avanzada, 27 PENDIENTE restantes | Pipeline completo. 6 documentos de revisión en `docs/legal/revision-1.0.0/` con datos confirmados. Verificaciones operativas resueltas por inspección de código (proveedores, cookies, seguridad, retención, transferencias). 8 variables env confirmadas, 2 pendientes (DPO + fecha). 27 marcadores PENDIENTE irreducibles: 6 fechas, 2 DPO, 3 operativos, 14 infraestructura, 2 Paddle checkout. Bloqueado por: evaluación DPO (jurídica), verificación de infraestructura (despliegue), inspección Paddle, decisiones operativas. |
 | Onboarding de empresas | Rediseñado y validado localmente | Rediseño visual: tarjeta flotante centrada, blobs corporativos, 3 pestañas horizontales (Sin identificación / Cédula / RUC). "Sin identificación" predeterminada. Registro rápido: solo nombre comercial + sección desplegable opcional. SRI taxpayer lookup con autocomplete para cédula/RUC. Dirección opcional en todos los modos. 64 tests, 0 fallidos; tsc+eslint limpios; build exitoso; 0 migraciones nuevas. Bloqueado por: publicación de condiciones legales (ver Documentos legales). |
 | Cron y renovaciones | Verificado Fase 7 | Cron billing con CRON_SECRET timing-safe, reconciliación de expiración, reintentos con backoff exponencial (12 intentos máx). Pendiente: validación end-to-end con suscripción Sandbox real. |
 | Límites de puntos de emisión | Pendiente de validación | Contrastar implementación con planes aprobados; no inventar límites. |
@@ -555,4 +555,138 @@ curl -s http://localhost:3000/api/legal/current | jq .
 - No se eliminó el bloqueo contractual cuando falta una publicación válida.
 - No se crearon aprobaciones ficticias ni se marcaron áreas como revisadas automáticamente.
 - No se inventaron datos empresariales, plazos, proveedores ni políticas.
+- Las 72 migraciones existentes no fueron modificadas. 0 migraciones nuevas.
+
+## Evidencia de Tarea C: Preparación definitiva de documentación contractual
+
+Fecha: 2026-12-13.
+
+### Datos confirmados por el propietario
+
+- Razón social: BICODEX SYSTEMS S.A.S.
+- RUC: 1793242481001
+- Nombre comercial: Facturom
+- Domicilio: Mariano Pozo, Quito, Ecuador
+- Correo soporte / privacidad / notificaciones: facturomecuador@gmail.com
+- Paddle como Merchant of Record
+- Planes: Básico $6.99/$69, Negocio $12.99/$129, Empresarial $29.99/$299
+- Trial: 7 días
+- Moneda: USD
+- Métodos de pago: Paddle + transferencia directa
+
+### Documentos de revisión generados
+
+6 documentos en `docs/legal/revision-1.0.0/` generados por script Python del propietario con datos confirmados:
+- `terms.md` — Términos y Condiciones
+- `privacy.md` — Política de Privacidad
+- `payments.md` — Condiciones de Pagos y Suscripciones
+- `dpa.md` — Acuerdo de Tratamiento de Datos
+- `cookies.md` — Política de Cookies y Almacenamiento Local
+- `refunds.md` — Política de Reembolsos
+
+Todos prefijados con "BORRADOR NO PUBLICAR — versión 1.0.0 para revisión jurídica y operativa".
+
+### Verificaciones operativas resueltas por inspección de código
+
+Datos incorporados a los documentos de revisión tras inspección del código fuente:
+
+1. **Proveedores verificados**: Clerk (EE. UU., autenticación), Paddle (Reino Unido, MoR), PostgreSQL (env), Redis (env, pub/sub), Supabase (env, legado), SRI Ecuador (nacional). Autoalojados: Chatwoot, ERPNext, n8n, Evolution API. Meta API (EE. UU., mensajería). Actualizado en privacy.md §4 y dpa.md §8.
+
+2. **Cookies y almacenamiento verificados**: appsolux_session (HttpOnly, 7d), Clerk (__session, __client_uat, __client), __clerk_db_jwt (dev). localStorage: facturom.cookie-preferences.v1, pos_cart_{tenantId}_{userId}, facturom_products_text. Funcionales opt-in: 5 claves sidebar. No se identificaron cookies de analítica ni publicidad. Actualizado en cookies.md §2, §4, §6.
+
+3. **Medidas de seguridad verificadas**: HMAC-SHA256 en sesiones, timingSafeEqual en 9+ rutas, SHA-256 para legal, FOR UPDATE/SHARE (~28 usos), pg_advisory_xact_lock, API key rate limiting (120 req/bucket), assertContractOwner, assertInternalAdmin. Actualizado en privacy.md §7 y dpa.md §7.
+
+4. **Retención verificada**: sesión 7d, evidencia técnica TTL configurable (max 365d), evidencia contractual permanente, auditoría sin purga automática, datos comerciales sin ciclo automático. Actualizado en privacy.md §6 y dpa.md §13.
+
+5. **Transferencias internacionales verificadas**: Clerk → EE. UU., Paddle → Reino Unido, SRI → Ecuador, Meta → EE. UU. PostgreSQL/Redis/Supabase según despliegue. Autoalojados según infraestructura. Actualizado en privacy.md §5 y dpa.md §9.
+
+### Marcadores PENDIENTE restantes (27 total)
+
+Ninguno resoluble por inspección de código. Clasificación:
+
+**A. Fecha efectiva de publicación (6)** — 1 por documento. Decisión del propietario al momento de publicar.
+
+**B. DPO — Delegado de Protección de Datos (2)** — privacy.md §1. Requiere evaluación documentada de obligatoriedad del delegado según LOPDP. Decisión jurídica profesional bloqueante.
+
+**C. Decisiones operativas del propietario (3)**:
+- terms.md §11: confirmar cobertura y responsables de atención.
+- payments.md §6: confirmar horario y plazo operativo de revisión de transferencias.
+- payments.md §10: confirmar régimen, impuestos y procedimiento de emisión con asesor contable.
+
+**D. Verificaciones de infraestructura y procedimientos (14)** — Requieren acceso al despliegue real, no al código:
+- Regiones de despliegue efectivas de PostgreSQL/Redis/Supabase (privacy.md §4, dpa.md §8, §9).
+- Entidades contractuales exactas y acuerdos de tratamiento (privacy.md §4, dpa.md §8).
+- Garantías LOPDP para transferencias internacionales (privacy.md §5, dpa.md §9).
+- Cifrado en reposo, accesos privilegiados, custodia de copias (privacy.md §7, dpa.md §7).
+- Registro de actividades real (privacy.md §3, dpa.md §3).
+- Plazos concretos de conservación por categoría (privacy.md §6, dpa.md §13).
+- Alcance de exportación y eliminación (dpa.md §13).
+- Responsables de incidentes y contactos de emergencia (privacy.md §10, dpa.md §11).
+- Flujos de IA, proveedores y evaluación de impacto (privacy.md §9).
+- Proveedor de correo electrónico.
+
+**E. Inspección de Paddle checkout (2)** — cookies.md §3 y §6. Requiere abrir checkout Sandbox e inspeccionar cookies reales del proveedor.
+
+**F. Verificación de seguridad perimetral (1)** — cookies.md §6. Requiere inspeccionar CDN/WAF/proxy del despliegue.
+
+### Correcciones aplicadas
+
+| Archivo | Cambio |
+|---|---|
+| `components/appsolux/layout/logout-button.tsx` | redirectUrl cambiado de "/sign-in" a "/". Eliminado fallback window.location.href en catch; solo setIsSubmitting(false). |
+| `Dockerfile` | Agregados `COPY --from=builder /app/lib ./lib` y `COPY --from=builder /app/tsconfig.json ./tsconfig.json` para CLI en producción. |
+| `lib/core/legal-contractual-closure.test.ts` | Tests §1.2 y §1.3 actualizados para verificar redirect a "/" y ausencia de fallback navigation. |
+| `docs/legal/revision-1.0.0/privacy.md` | Proveedores, seguridad, retención y transferencias actualizados con datos verificados. |
+| `docs/legal/revision-1.0.0/dpa.md` | Subencargados, seguridad, transferencias y retención actualizados con datos verificados. |
+| `docs/legal/revision-1.0.0/cookies.md` | Inventario completo de cookies y localStorage verificado. |
+
+### Tests
+
+81 tests en 14 secciones, 0 fallidos. Incluye verificaciones de logout redirect a "/", ausencia de fallback navigation, 6 documentos draft, aceptación contractual, páginas públicas, configuración legal, pipeline de publicación, API admin, Docker, registro de aceptación, proxy, restricciones, placeholders y catálogo.
+
+### Variables de entorno legales confirmadas
+
+```
+LEGAL_OPERATOR_NAME=BICODEX SYSTEMS S.A.S.
+LEGAL_OPERATOR_RUC=1793242481001
+LEGAL_OPERATOR_DOMICILE=Mariano Pozo, Quito
+LEGAL_OPERATOR_COUNTRY=Ecuador
+LEGAL_SUPPORT_EMAIL=facturomecuador@gmail.com
+LEGAL_PRIVACY_EMAIL=facturomecuador@gmail.com
+LEGAL_NOTICES_EMAIL=facturomecuador@gmail.com
+LEGAL_EFFECTIVE_DATE=[fecha de publicación — PENDIENTE]
+LEGAL_DPO_APPLICABILITY=[evaluación jurídica — PENDIENTE BLOQUEANTE]
+LEGAL_DPO_CONTACT=[si aplica — PENDIENTE]
+```
+
+### Comandos de publicación legal para Ubuntu (contenedor app-bionvers-dashboard)
+
+```bash
+# 1. Copiar drafts actualizados al contenedor
+docker cp docs/legal/drafts/. app-bionvers-dashboard:/app/docs/legal/drafts/
+
+# 2. Preparar draft (crea release DRAFT con hashes)
+docker exec app-bionvers-dashboard npx tsx scripts/legal-contracts.ts prepare \
+  --version 1.0.0 \
+  --effective-at YYYY-MM-DD
+
+# 3. Aprobar draft (requiere 11 áreas revisadas, rechaza {{, [PENDIENTE, TODO, BORRADOR)
+docker exec app-bionvers-dashboard npx tsx scripts/legal-contracts.ts approve \
+  --version 1.0.0
+
+# 4. Publicar release (pg_advisory_xact_lock, reemplaza releases anteriores)
+docker exec app-bionvers-dashboard npx tsx scripts/legal-contracts.ts publish \
+  --version 1.0.0
+```
+
+### Restricciones cumplidas
+
+- No se hizo commit, push ni despliegue.
+- No se cambiaron precios, planes ni duración del trial.
+- No se modificó Facturom Mobile ni Android/iOS.
+- No se activó Paddle Live ni se realizaron cobros reales.
+- No se inventaron referencias jurídicas ni aprobaciones profesionales.
+- No se eliminaron marcadores PENDIENTE sin resolver las verificaciones correspondientes.
+- No se eliminaron las validaciones del publicador legal.
+- No se publicaron documentos incompletos.
 - Las 72 migraciones existentes no fueron modificadas. 0 migraciones nuevas.

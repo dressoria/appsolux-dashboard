@@ -13,13 +13,15 @@ describe("§1 Clerk logout hotfix", () => {
     assert.ok(!logoutButton.includes('fetch("/api/auth/logout"'), "no longer calls custom logout API");
   });
 
-  test("§1.2 redirects to sign-in after logout", () => {
-    assert.ok(logoutButton.includes("/sign-in"), "redirects to sign-in page");
+  test("§1.2 redirects to public home after logout", () => {
+    assert.ok(logoutButton.includes('redirectUrl: "/"'), "redirects to / (public home)");
+    assert.ok(!logoutButton.includes("/sign-in"), "does not redirect to /sign-in");
   });
 
-  test("§1.3 handles errors gracefully", () => {
+  test("§1.3 handles errors without navigating", () => {
     assert.ok(logoutButton.includes("catch"), "has error handling");
-    assert.ok(logoutButton.includes("window.location.href"), "falls back to location redirect");
+    assert.ok(!logoutButton.includes("window.location.href"), "no fallback navigation on failure");
+    assert.ok(logoutButton.includes("setIsSubmitting(false)"), "resets submitting state on error");
   });
 
   test("§1.4 no redirect loop via /login → /sign-in", () => {
