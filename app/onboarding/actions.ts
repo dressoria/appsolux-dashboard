@@ -71,9 +71,6 @@ export async function createTenantAction(
       ? "Escribe tu nombre completo."
       : "Escribe la razón social.";
   }
-  if (taxIdentificationType !== "none" && !address) {
-    fieldErrors.address = "Escribe la dirección principal.";
-  }
   if (taxIdentificationType === "none" && !tradeName) {
     fieldErrors.trade_name = "Escribe el nombre de tu negocio.";
   }

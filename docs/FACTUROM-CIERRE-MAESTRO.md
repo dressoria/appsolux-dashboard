@@ -58,7 +58,8 @@ Informes originales de agentes que deben conservarse, sin sustituir al informe u
 | Dominio `app.facturom.com` | Pendiente de validación | Verificar DNS, TLS, redirecciones y funcionamiento del dominio al preparar despliegue. |
 | Backups y recuperación | Pendiente | Verificar backups y ejecutar restauración de prueba con evidencia. |
 | Paddle Live | Auditado Fase 7, pendiente activación | Integración completa verificada (14 ítems ciclo de vida, 9 seguridad webhook). Checklist de activación en `docs/fase-7-paddle-live-checklist.md`. Pendiente: configuración Live en Paddle Dashboard, 9 env vars, compra de prueba real. No activar cobros reales sin aprobar todas las verificaciones. |
-| Documentos legales | Auditado Fase 8, pendiente publicación | Pipeline completo (draft→approve→publish con SHA-256). 6 documentos redactados, 21 marcadores identificados (13 env vars + 8 decisiones propietario). Bloqueado por: env vars, decisiones, revisión jurídica. `docs/fase-8-pendientes-propietario.md`. |
+| Documentos legales | Auditado Fase 8, admin API creada | Pipeline completo (draft→approve→publish con SHA-256). 6 documentos redactados (incluye refunds.md creado). Admin API en `/api/admin/legal` para prepare/approve/publish. 21 marcadores identificados (13 env vars + 8 decisiones propietario). Bloqueado por: env vars, decisiones, revisión jurídica. `docs/fase-8-pendientes-propietario.md`. |
+| Onboarding de empresas | Rediseñado y validado localmente | Rediseño visual: tarjeta flotante centrada, blobs corporativos, 3 pestañas horizontales (Sin identificación / Cédula / RUC). "Sin identificación" predeterminada. Registro rápido: solo nombre comercial + sección desplegable opcional. SRI taxpayer lookup con autocomplete para cédula/RUC. Dirección opcional en todos los modos. 64 tests, 0 fallidos; tsc+eslint limpios; build exitoso; 0 migraciones nuevas. Bloqueado por: publicación de condiciones legales (ver Documentos legales). |
 | Cron y renovaciones | Verificado Fase 7 | Cron billing con CRON_SECRET timing-safe, reconciliación de expiración, reintentos con backoff exponencial (12 intentos máx). Pendiente: validación end-to-end con suscripción Sandbox real. |
 | Límites de puntos de emisión | Pendiente de validación | Contrastar implementación con planes aprobados; no inventar límites. |
 | Errores globales de ESLint | Corregido Fase 9 | 33 errores / 59 warnings, todos pre-existentes. 0 `rules-of-hooks` (8 corregidos en payment-modal.tsx). 19 `set-state-in-effect` pre-existentes (1 corregido en payment-modal.tsx). Fase 9 no introduce errores nuevos. |
@@ -308,3 +309,124 @@ Los pendientes de lanzamiento y los 23 hallazgos siguen vigentes. La Fase 3 no h
 - 12 archivos modificados en Fase 9: 6 rutas (timingSafeEqual), 1 test suite (85 tests), 1 package.json, 1 payment-modal.tsx (hooks), 1 sri-post-authorization-recovery.ts (retención journal), 1 accounting-export.ts (cash-flow/equity xlsx), 1 export route (2 ramas nuevas).
 - Precios preservados: BASIC $69/$6.99, PLUS $129/$12.99, ENTERPRISE $299/$29.99. Identidad visual: #FF0099, #000345, #1E52F1. Planes mensuales preservados. Paddle Live cerrado. Mobile sin cambios.
 - No se modificó producción, no se realizó commit/push/despliegue, no se modificó Mobile/Paddle/Clerk/planes/precios, no se activaron cobros reales, no se emitieron comprobantes SRI reales, no se amplió el alcance con módulos nuevos, no se inició Fase 10.
+
+## Evidencia del rediseño de onboarding
+
+### Resumen del rediseño
+
+Se rediseñó completamente la página de onboarding (`/onboarding`) siguiendo la especificación de 11 secciones. El formulario anterior (layout de página completa con radio buttons) fue reemplazado por un diseño de tarjeta flotante centrada con pestañas horizontales.
+
+### Cambios visuales implementados
+
+- **Fondo**: gradiente oscuro `linear-gradient(145deg, var(--facturom-primary-dark) → #1a0a30 → var(--facturom-primary-dark))`.
+- **Blobs decorativos**: 3 esferas radiales difusas (púrpura, accent, fucsia #FF0099) con `blur` y `opacity` bajos.
+- **Tarjeta principal**: `max-w-lg`, `rounded-2xl`, borde `border-white/10`, fondo blanco, sombra `shadow-2xl shadow-black/30`.
+- **Barra superior**: logo Facturom (variante blanca) + enlace "Solicitar acceso a empresa" + botón logout invertido.
+- **Footer**: copyright dinámico con año actual.
+- **Colores corporativos**: fucsia `var(--facturom-action)` (#EC008C) para pestaña activa y botón submit, navy `var(--facturom-primary-dark)` para fondo.
+
+### Pestañas implementadas
+
+| Pestaña | Tab por defecto | Campos requeridos | SRI Lookup |
+|---|---|---|---|
+| Sin identificación | ✅ Sí | Nombre comercial | No |
+| Cédula | No | Cédula + Nombre completo | Sí (auto) |
+| RUC | No | RUC + Razón social | Sí (auto) |
+
+- Implementación: `role="tablist"` / `role="tab"` con `aria-selected`.
+- Iconos: `Store` (sin ID), `IdCard` (cédula), `Building2` (RUC).
+- Mobile: texto corto ("Rápido" en lugar de "Sin identificación").
+
+### Registro rápido (Sin identificación)
+
+- Solo requiere nombre comercial.
+- Mensaje: "Solo necesitas el nombre de tu negocio. Podrás completar los demás datos después."
+- Campos opcionales colapsables: teléfono (+593 prefijo), correo comercial, provincia (select 24 provincias), ciudad, dirección.
+- Sección opcional: `ChevronDown` con animación `rotate-180`.
+
+### Consulta SRI integrada
+
+- Endpoint: `GET /api/onboarding/lookup?id=<digits>` — protegido por sesión Clerk.
+- Se activa automáticamente al completar 10 dígitos (cédula) o 13 dígitos (RUC).
+- Usa `useTransition` para consulta no bloqueante con spinner `Loader2`.
+- Autofill: razón social, nombre comercial, dirección, provincia, ciudad.
+- Autofill implementado con `defaultValue` + `key` prop para forzar re-render.
+- Si no se encuentra: mensaje amber "No se encontró información. Puedes completar los datos manualmente."
+
+### Validación del formulario
+
+- Dirección ya no es obligatoria para ningún modo (era obligatoria para cédula/RUC).
+- `taxIdentificationType` default: `"none"` (antes era `"ruc"`).
+- Validación client-side: cédula 10 dígitos, RUC 13 dígitos (con validadores Ecuador existentes).
+- Validación server-side: `actions.ts` sin cambios en la lógica excepto remoción de requisito de dirección.
+- `companyName = tradeName || legalName` — el sistema siempre tiene un nombre de empresa.
+
+### Aceptación legal y botón submit
+
+- `ContractAcceptance` se muestra debajo de los campos. Botón "Crear mi negocio" deshabilitado hasta aceptación.
+- Botón: fondo `var(--facturom-action)`, sombra fucsia, hover `var(--facturom-action-strong)`.
+- Estado pendiente: `Loader2` spinner + "Creando tu negocio…".
+- Footer del botón: "Comenzarás con Plan Básico · Podrás configurar SRI después".
+
+### Causa exacta del bloqueo legal
+
+**Causa**: `currentLegalRelease()` en `lib/legal/service.ts` lanza `LEGAL_NOT_PUBLISHED` cuando no existe ningún `LegalRelease` con estado `PUBLISHED` en la base de datos. El componente `ContractAcceptance` llama a `/api/legal/current` que a su vez invoca esta función. Sin release publicado, el usuario no puede aceptar las condiciones y el botón de submit permanece deshabilitado.
+
+**Pipeline de resolución** (3 pasos secuenciales):
+
+1. **Preparar** (`prepare`): Lee los 6 borradores de `docs/legal/drafts/` (terms.md, privacy.md, payments.md, dpa.md, cookies.md, refunds.md), sustituye placeholders con variables de entorno del operador (`LEGAL_OPERATOR_*`), y crea un `LegalRelease` en estado `DRAFT` con SHA-256 de cada documento y hash del bundle.
+2. **Aprobar** (`approve`): Registra referencia de revisión legal profesional y transiciona a `APPROVED`.
+3. **Publicar** (`publish`): Transiciona a `PUBLISHED` y queda visible para los usuarios.
+
+**Mecanismos disponibles**:
+- CLI: `npm run legal:contracts -- prepare|approve|publish`
+- API admin: `POST /api/admin/legal` con `action: "prepare"|"approve"|"publish"` (requiere `APPSOLUX_INTERNAL_ADMIN_EMAILS`)
+
+**11 variables de entorno requeridas**: `LEGAL_OPERATOR_NAME`, `LEGAL_OPERATOR_RUC`, `LEGAL_OPERATOR_DOMICILE`, `LEGAL_OPERATOR_COUNTRY`, `LEGAL_OPERATOR_EMAIL`, `LEGAL_OPERATOR_SUPPORT_EMAIL`, `LEGAL_OPERATOR_LEGAL_EMAIL`, `LEGAL_OPERATOR_DPO_EMAIL`, `LEGAL_OPERATOR_JURISDICTION`, `LEGAL_OPERATOR_EFFECTIVE_DATE`, `LEGAL_OPERATOR_DATA_RETENTION_MONTHS`.
+
+### Decisiones y datos pendientes del propietario
+
+| # | Decisión / dato requerido | Bloquea |
+|---|---|---|
+| 1 | Configurar las 11 variables `LEGAL_OPERATOR_*` en producción con datos reales de BICODEX SYSTEMS S.A.S. | Sí |
+| 2 | Revisión legal profesional de los 6 documentos legales (incluido refunds.md creado en esta fase) | Sí |
+| 3 | Ejecutar pipeline prepare → approve → publish en producción | Sí |
+| 4 | Confirmar email `APPSOLUX_INTERNAL_ADMIN_EMAILS` para acceso admin API | No (ya configurado) |
+| 5 | Decidir si el trial de 7 días se mantiene o se modifica | No |
+| 6 | Decidir si agregar más campos obligatorios al modo "Sin identificación" | No |
+
+### Resultados de pruebas
+
+- **64/64 tests pasan**: `npm run test:onboarding` (`node --experimental-strip-types --test lib/core/onboarding-redesign.test.ts`)
+- §1 Rediseño visual (8), §2 Selector de pestañas (4), §3 Registro rápido (6), §4 Cédula (6), §5 RUC (5), §6 Bloqueo legal (7), §7 Flujo de creación (10), §8 Config post-creación (3), §9 Consulta SRI (5), §10 Aislamiento multitenant (3), §11 Campos opcionales (2), §12 Restricciones (5).
+- **TypeScript**: 0 errores.
+- **ESLint** (archivos modificados): 0 errores, 0 warnings.
+- **Build Next.js**: exitoso.
+
+### Archivos creados/modificados
+
+| Archivo | Acción |
+|---|---|
+| `app/onboarding/page.tsx` | Reescrito (tarjeta flotante, blobs, barra superior) |
+| `components/appsolux/onboarding/onboarding-business-form.tsx` | Reescrito (pestañas, SRI lookup, campos colapsables) |
+| `app/onboarding/actions.ts` | Modificado (dirección ya no obligatoria) |
+| `app/api/onboarding/lookup/route.ts` | Creado (endpoint SRI lookup) |
+| `app/api/admin/legal/route.ts` | Creado (admin API para pipeline legal) |
+| `docs/legal/drafts/refunds.md` | Creado (6° documento legal: Política de Reembolsos) |
+| `lib/core/onboarding-redesign.test.ts` | Creado (64 tests) |
+| `package.json` | Modificado (script `test:onboarding`) |
+
+### Migraciones
+
+- 0 migraciones nuevas. Las 72 migraciones existentes no fueron modificadas.
+
+### Restricciones cumplidas
+
+- No se hizo commit, push ni despliegue.
+- No se modificó Facturom Mobile.
+- No se modificaron precios ni planes (BASIC $69/$6.99, PLUS $129/$12.99, ENTERPRISE $299/$29.99).
+- No se modificó Paddle Live.
+- No se modificaron las 72 migraciones aplicadas.
+- No se modificaron empresas existentes.
+- No se inventaron RUC, domicilio, representantes, correos legales, certificaciones, garantías ni políticas empresariales.
+- Identidad visual preservada: #FF0099, #000345, #1E52F1.

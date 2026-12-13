@@ -76,7 +76,8 @@
     "test:sri-phase46": "node --experimental-test-module-mocks --conditions=react-server --import tsx --test lib/core/sri-phase46-integration.test.ts",
     "test:sri-phase47": "node --experimental-test-module-mocks --conditions=react-server --import tsx --test lib/core/sri-phase47-integration.test.ts",
     "test:mobile-auth": "node --experimental-test-module-mocks --import tsx --test lib/core/mobile-auth.test.ts",
-    "test:phase9": "node --experimental-strip-types --test lib/core/phase9-integral-validation.test.ts"
+    "test:phase9": "node --experimental-strip-types --test lib/core/phase9-integral-validation.test.ts",
+    "test:onboarding": "node --experimental-strip-types --test lib/core/onboarding-redesign.test.ts"
   },
   "dependencies": {
     "@clerk/nextjs": "^7.5.6",
