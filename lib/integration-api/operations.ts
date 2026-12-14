@@ -1,4 +1,6 @@
 import "@/lib/security/server-only";
+import { commercialProductDto, customerTermsDto } from "./commercial";
+import { imageDto, listProductImages, downloadProductImage } from "@/lib/core/product-images";
 import { Prisma, LightweightPaymentMethod } from "@prisma/client";
 import { getPrismaClient } from "@/lib/db/prisma";
 import type { ApiActor } from "./auth";
@@ -21,9 +23,12 @@ export const me: Operation = async ({ actor }) => data({ user: { id: actor.user.
 
 export const productsList: Operation = async ({ actor, query }) => {
   const { getProducts } = await import("@/lib/core/inventory-products");
-  return pageResult(await getProducts(actor.tenant.id, { q: query.get("q") ?? undefined, type: query.get("type") ?? undefined, categoryId: query.get("categoryId") ?? undefined, brandId: query.get("brandId") ?? undefined, isActive: query.has("isActive") ? query.get("isActive") === "true" : undefined, ...pagination(query) }), query);
+  const result = await getProducts(actor.tenant.id, { q: query.get("q") ?? undefined, type: query.get("type") ?? undefined, categoryId: query.get("categoryId") ?? undefined, brandId: query.get("brandId") ?? undefined, isActive: query.has("isActive") ? query.get("isActive") === "true" : undefined, ...pagination(query) });
+  return pageResult({ ...result, items: await Promise.all(result.items.map(p => commercialProductDto(actor, p, query))) }, query);
 };
-export const productsDetail: Operation = async ({ actor, params }) => data(required(await (await import("@/lib/core/inventory-products")).getProductById(actor.tenant.id, params.id)));
+export const productsDetail: Operation = async ({ actor, params, query }) => data(await commercialProductDto(actor, required(await (await import("@/lib/core/inventory-products")).getProductById(actor.tenant.id, params.id)), query));
+export const productImagesList: Operation = async ({ actor, params }) => data((await listProductImages(actor.tenant.id, params.id, true)).map(i => imageDto(i, true)));
+export const productImagesDownload: Operation = async ({ actor, params }) => downloadProductImage(actor.tenant.id, params.id, params.imageId, true);
 export const productsSave = (update = false): Operation => async ({ actor, params, body }) => {
   const service = await import("@/lib/core/inventory-products");
   if (Object.keys(body).some(k => ["stock", "stockBalances", "comboItems"].includes(k))) throw new ApiError(400, "STOCK_FLOW_REQUIRED", "Usa ajustes para modificar stock; la composición de combos requiere el editor web.");
@@ -40,6 +45,7 @@ export const productsDeactivate: Operation = async ({ actor, params }) => data(a
 
 const customerFields = ["name", "tradeName", "phone", "phoneNumbers", "email", "additionalEmails", "address", "country", "province", "city", "parish", "sector", "zone", "customerType", "customerOrigin", "groupName", "assignedSellerId", "isRelated", "isForeign", "invoiceThirdParty", "identificationType", "identification", "notes", "gender", "relatedCustomerId", "invoiceThirdPartyCustomerId"];
 export const customersSave = (update = false): Operation => async ({ actor, params, body }) => {
+  if (["dispatchWithoutAdvance", "prepaymentRequired", "creditTermsDays", "creditLimit", "commercialBlocked"].some(k => body[k] !== undefined)) throw new ApiError(403, "CUSTOMER_TERMS_READ_ONLY", "Las condiciones comerciales se administran en Facturom.");
   const { createCustomer, updateCustomer } = await import("@/lib/core/lightweight-pos");
   const payload = { ...pick(body, customerFields), tenantId: actor.tenant.id, name: update && body.name === undefined ? undefined : string(body.name, "Nombre") } as Parameters<typeof createCustomer>[0];
   return data(update ? await updateCustomer({ ...payload, customerId: params.id }) : await createCustomer(payload), update ? 200 : 201);
@@ -48,9 +54,9 @@ export const customersList: Operation = async ({ actor, query }) => {
   const db = getPrismaClient(), p = pagination(query), q = query.get("q");
   const where: Prisma.LightweightCustomerWhereInput = { tenantId: actor.tenant.id, ...(q ? { OR: [{ name: { contains: q, mode: "insensitive" } }, { identification: { contains: q } }] } : {}) };
   const [items, total] = await Promise.all([db.lightweightCustomer.findMany({ where, orderBy: [{ name: "asc" }, { id: "asc" }], skip: p.skip, take: p.take }), db.lightweightCustomer.count({ where })]);
-  return pageResult({ items, total }, query);
+  return pageResult({ items: items.map(c => customerTermsDto(actor, c)), total }, query);
 };
-export const customersDetail: Operation = async ({ actor, params }) => data(required(await (await import("@/lib/core/lightweight-pos")).getCustomerDetail(actor.tenant.id, params.id)));
+export const customersDetail: Operation = async ({ actor, params }) => data(customerTermsDto(actor, required(await (await import("@/lib/core/lightweight-pos")).getCustomerDetail(actor.tenant.id, params.id))));
 export const customersDeactivate: Operation = async ({ actor, params }) => data(await (await import("@/lib/core/lightweight-pos")).updateCustomer({ tenantId: actor.tenant.id, customerId: params.id, isActive: false }));
 
 export const suppliersList: Operation = async ({ actor, query }) => {
@@ -107,7 +113,7 @@ export const salesCreate: Operation = async ({ actor, body }) => {
   const service = await import("@/lib/core/lightweight-pos");
   if (body.outputMode && body.outputMode !== "internal_receipt") throw new ApiError(400, "USE_INVOICES_ENDPOINT", "Para facturar usa POST /api/v1/invoices con saleId.");
   const items = rows(body.items).map(i => ({ productId: string(i.productId, "Producto"), quantity: number(i.quantity, "Cantidad", 0.000001), discountAmount: number(i.discountAmount ?? 0, "Descuento"), unitPrice: i.unitPrice === undefined ? undefined : number(i.unitPrice, "Precio"), description: string(i.description, "Descripción", true) || undefined }));
-  const payload = { ...pick(body, ["customerId", "warehouseId", "treasuryAccountId", "invoiceKind", "dueDate", "shipmentGuideId", "exportData", "reimbursementData", "establishmentId", "issuePointId", "sriPaymentCode", "notes"]), tenantId: actor.tenant.id, createdByUserId: actor.user.id, paymentMethod: paymentMethod(body.paymentMethod), paidAmount: number(body.paidAmount ?? 0, "Monto pagado"), items } as Parameters<typeof service.createSale>[0];
+  const payload = { ...pick(body, ["customerId", "warehouseId", "treasuryAccountId", "invoiceKind", "dueDate", "shipmentGuideId", "sourceOrderId", "exportData", "reimbursementData", "establishmentId", "issuePointId", "sriPaymentCode", "notes"]), tenantId: actor.tenant.id, createdByUserId: actor.user.id, enforceCommercialTerms: true, paymentMethod: paymentMethod(body.paymentMethod), paidAmount: number(body.paidAmount ?? 0, "Monto pagado"), items } as Parameters<typeof service.createSale>[0];
   if (body.payments !== undefined) payload.payments = rows(body.payments).map(p => ({ ...pick(p, ["treasuryAccountId", "referenceNumber", "batchNumber", "voucherNumber", "dueDate"]), method: paymentMethod(p.method), amount: number(p.amount, "Monto", 0.01) }));
   return data(await service.createSale(payload), 201);
 };
@@ -122,8 +128,15 @@ export const invoicesCreate: Operation = async ({ actor, body }) => data(await (
 export const stockList: Operation = async ({ actor, query }) => {
   const db = getPrismaClient(), p = pagination(query);
   const where: Prisma.InventoryStockBalanceWhereInput = { tenantId: actor.tenant.id, ...(query.has("warehouseId") ? { warehouseId: query.get("warehouseId")! } : {}), ...(query.has("productId") ? { productId: query.get("productId")! } : {}) };
-  const [items, total] = await Promise.all([db.inventoryStockBalance.findMany({ where, include: { product: { select: { id: true, name: true, primaryCode: true } }, warehouse: { select: { id: true, name: true } } }, orderBy: { id: "asc" }, skip: p.skip, take: p.take }), db.inventoryStockBalance.count({ where })]);
-  return pageResult({ items, total }, query);
+  return db.$transaction(async tx => {
+    const [items, total] = await Promise.all([tx.inventoryStockBalance.findMany({ where, include: { product: { select: { id: true, name: true, primaryCode: true } }, warehouse: { select: { id: true, name: true } } }, orderBy: { id: "asc" }, skip: p.skip, take: p.take }), tx.inventoryStockBalance.count({ where })]);
+    const reservations = items.length ? await tx.inventoryReservation.groupBy({ by: ["warehouseId", "productId"], where: { tenantId: actor.tenant.id, expiresAt: { gt: new Date() }, OR: items.map(i => ({ productId: i.productId, warehouseId: i.warehouseId })) }, _sum: { quantity: true } }) : [];
+    const available = items.map(item => {
+      const reserved = reservations.find(r => r.productId === item.productId && r.warehouseId === item.warehouseId)?._sum.quantity ?? new Prisma.Decimal(0);
+      return { ...item, physicalQuantity: item.quantity, reservedQuantity: reserved, availableQuantity: item.quantity.sub(reserved) };
+    });
+    return pageResult({ items: available, total }, query);
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
 };
 export const warehousesList: Operation = async ({ actor, query }) => {
   const p = pagination(query);

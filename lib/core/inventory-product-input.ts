@@ -1,3 +1,4 @@
+import { normalizeCommercialProduct } from "./product-commercial-input";
 // Shared by the form, API and importer. No database or server imports.
 export class ProductInputError extends Error {
   constructor(message: string, public field?: string, public code = "VALIDATION_ERROR", public status = 400) {
@@ -58,6 +59,8 @@ function flag(value: unknown, fallback: boolean, field: string) {
 
 export function normalizeProductInput(input: Record<string, unknown>, existing?: Record<string, unknown>) {
   const data = { ...existing, ...input };
+  let commercial: ReturnType<typeof normalizeCommercialProduct>;
+  try { commercial = normalizeCommercialProduct(data); } catch (error) { throw new ProductInputError(error instanceof Error ? error.message : "Catálogo comercial inválido.", "commercial"); }
   const name = text(data.name, "name");
   if (!name) throw new ProductInputError("Nombre requerido.", "name");
   const type = data.type ?? "PRODUCT";
@@ -70,6 +73,7 @@ export function normalizeProductInput(input: Record<string, unknown>, existing?:
   const warrantyUnit = text(data.warrantyUnit, "warrantyUnit");
   if (warrantyUnit && warrantyUnit !== "DAYS" && warrantyUnit !== "MONTHS" && warrantyUnit !== "YEARS") throw new ProductInputError("Unidad de garantía inválida.", "warrantyUnit");
   return {
+    ...commercial,
     name, type: type as "PRODUCT" | "SERVICE" | "COMBO", description: text(data.description, "description"),
     primaryCode: text(data.primaryCode, "primaryCode"), barcode: text(data.barcode, "barcode"),
     auxiliaryCode: text(data.auxiliaryCode, "auxiliaryCode"), auxiliaryTransportCode: text(data.auxiliaryTransportCode, "auxiliaryTransportCode"),

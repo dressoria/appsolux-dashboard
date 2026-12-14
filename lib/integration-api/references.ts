@@ -14,6 +14,7 @@ export async function validateReferences(tenantId: string, value: unknown) {
     journalEntryId: id => db.accountingJournalEntry.findFirst({ where: { id, tenantId }, select: { id: true } }),
     receivableId: id => db.treasuryObligation.findFirst({ where: { id, tenantId, type: "RECEIVABLE" }, select: { id: true } }),
     payableId: id => db.treasuryObligation.findFirst({ where: { id, tenantId, type: "PAYABLE" }, select: { id: true } }),
+    sourceOrderId: id => db.salesOrder.findFirst({ where: { id, tenantId }, select: { id: true } }),
     productId: id => db.lightweightProduct.findFirst({ where: { id, tenantId }, select: { id: true } }),
     componentProductId: id => db.lightweightProduct.findFirst({ where: { id, tenantId }, select: { id: true } }),
     customerId: id => db.lightweightCustomer.findFirst({ where: { id, tenantId }, select: { id: true } }),

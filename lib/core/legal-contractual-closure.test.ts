@@ -277,9 +277,26 @@ describe("§6 Publication pipeline", () => {
     assert.ok(publication.includes("Versión o fecha inválida"), "validates prepare input");
   });
 
-  test("§6.2 approve requires legal review of all areas", () => {
+  test("§6.2 approve requires documented review of all areas", () => {
     assert.ok(publication.includes("legalReviewAreas"), "checks all review areas");
-    assert.ok(publication.includes("Falta revisión jurídica"), "rejects incomplete reviews");
+    assert.ok(publication.includes("Falta revisión documentada"), "rejects incomplete reviews");
+  });
+
+  test("§6.2b approve supports legal-review mode requiring lawyer reference", () => {
+    assert.ok(publication.includes('"legal-review"'), "supports legal-review mode");
+    assert.ok(publication.includes("referencia profesional"), "requires lawyer reference in legal-review mode");
+  });
+
+  test("§6.2c approve supports representative-approval mode", () => {
+    assert.ok(publication.includes('"representative-approval"'), "supports representative-approval mode");
+    assert.ok(publication.includes("approverName"), "records approver name");
+    assert.ok(publication.includes("approverEmail"), "records approver email");
+    assert.ok(publication.includes("evidence"), "records approval evidence");
+  });
+
+  test("§6.2d approvalRecord stored separately from reviewReference", () => {
+    assert.ok(publication.includes("approvalRecord"), "uses approvalRecord field");
+    assert.ok(!publication.includes("reviewReference: approval.approverName"), "does not reuse reviewReference for representative approval");
   });
 
   test("§6.3 approve rejects unfilled placeholders", () => {
@@ -482,7 +499,7 @@ describe("§12 Restrictions compliance", () => {
 
   test("§12.4 no auto-approval of legal conditions", () => {
     const publication = readFileSync("lib/legal/publication.ts", "utf-8");
-    assert.ok(publication.includes("Falta revisión jurídica"), "approval requires legal review");
+    assert.ok(publication.includes("Falta revisión documentada"), "approval requires documented review of all areas");
     assert.ok(!publication.includes("autoApprove") && !publication.includes("auto_approve"), "no auto-approve");
   });
 
@@ -498,28 +515,25 @@ describe("§12 Restrictions compliance", () => {
 
 // §13 — Operational placeholders inventory
 describe("§13 Operational placeholders (owner decisions)", () => {
-  test("§13.1 identify all unsubstituted placeholders", () => {
+  test("§13.1 drafts contain only operator identity placeholders", () => {
     const requiredDocs = ["terms", "privacy", "payments", "dpa", "cookies", "refunds"];
     const operatorKeys = new Set([
       "legalName", "ruc", "domicile", "country", "supportEmail",
       "privacyEmail", "legalEmail", "effectiveDate", "dpoApplicability", "dpoContact",
     ]);
-    const allPlaceholders = new Set<string>();
+    const unexpected = new Set<string>();
 
     for (const doc of requiredDocs) {
       const content = readFileSync(resolve("docs/legal/drafts", `${doc}.md`), "utf-8");
       const matches = content.matchAll(/\{\{(\w+)\}\}/g);
       for (const m of matches) {
         if (!operatorKeys.has(m[1])) {
-          allPlaceholders.add(m[1]);
+          unexpected.add(m[1]);
         }
       }
     }
 
-    assert.ok(allPlaceholders.size > 0, "operational placeholders exist for owner to fill");
-    for (const p of allPlaceholders) {
-      assert.ok(typeof p === "string" && p.length > 0, `placeholder {{${p}}} is a valid identifier`);
-    }
+    assert.equal(unexpected.size, 0, `no content placeholders remain: ${[...unexpected].join(", ")}`);
   });
 
   test("§13.2 approval pipeline blocks unfilled placeholders", () => {
@@ -558,5 +572,113 @@ describe("§14 Legal catalog consistency", () => {
     assert.ok(catalog.includes('"legalAuthorized"'), "reads legalAuthorized");
     assert.ok(catalog.includes('"legalReleaseId"'), "reads legalReleaseId");
     assert.ok(catalog.includes('"legalReleaseHash"'), "reads legalReleaseHash");
+  });
+});
+
+// §15 — Confirmed owner decisions in drafts
+describe("§15 Confirmed owner decisions", () => {
+  const terms = readFileSync("docs/legal/drafts/terms.md", "utf-8");
+  const privacy = readFileSync("docs/legal/drafts/privacy.md", "utf-8");
+  const payments = readFileSync("docs/legal/drafts/payments.md", "utf-8");
+  const dpa = readFileSync("docs/legal/drafts/dpa.md", "utf-8");
+
+  test("§15.1 age requirement: 18+ only", () => {
+    assert.ok(terms.includes("dieciocho (18) años") || terms.includes("18"), "terms: 18+ requirement");
+    assert.ok(terms.includes("No se admiten cuentas de menores"), "terms: no minor accounts");
+    assert.ok(privacy.includes("dieciocho (18) años") || privacy.includes("18"), "privacy: 18+ requirement");
+  });
+
+  test("§15.2 business hours in terms and payments", () => {
+    assert.ok(terms.includes("09:00 a 18:00"), "terms: business hours");
+    assert.ok(terms.includes("lunes a viernes"), "terms: weekday schedule");
+    assert.ok(payments.includes("09:00 a 18:00"), "payments: business hours for transfer review");
+  });
+
+  test("§15.3 transfer validation: 48 business hours", () => {
+    assert.ok(payments.includes("cuarenta y ocho (48) horas hábiles"), "payments: 48-hour transfer review");
+  });
+
+  test("§15.4 prices include applicable taxes", () => {
+    assert.ok(terms.includes("impuestos aplicables"), "terms: taxes included");
+    assert.ok(payments.includes("impuestos aplicables"), "payments: taxes included");
+  });
+
+  test("§15.5 no health/biometric data processing", () => {
+    assert.ok(privacy.includes("sanitarios o biométricos"), "privacy: no health/biometric");
+    assert.ok(dpa.includes("sanitarios o biométricos"), "dpa: no health/biometric");
+  });
+
+  test("§15.6 no contractual limits on companies", () => {
+    assert.ok(terms.includes("No se crean aquí límites adicionales"), "terms: no company limits");
+    assert.ok(payments.includes("No se añaden límites contractuales"), "payments: no company limits");
+  });
+
+  test("§15.7 DPO contact placeholder present", () => {
+    assert.ok(privacy.includes("{{dpoContact}}"), "privacy: DPO contact placeholder");
+    assert.ok(privacy.includes("{{dpoApplicability}}"), "privacy: DPO applicability placeholder");
+    assert.ok(privacy.includes("delegado designado"), "privacy: delegate wording");
+  });
+
+  test("§15.8 renewal notice: 15 days", () => {
+    assert.ok(terms.includes("quince días"), "terms: 15-day renewal notice");
+    assert.ok(payments.includes("quince días"), "payments: 15-day renewal notice");
+  });
+});
+
+// §16 — Approval system: dual modes
+describe("§16 Approval system dual modes", () => {
+  const publication = readFileSync("lib/legal/publication.ts", "utf-8");
+  const cli = readFileSync("scripts/legal-contracts.ts", "utf-8");
+  const admin = readFileSync("app/api/admin/legal/route.ts", "utf-8");
+
+  test("§16.1 LegalApproval type exported with both modes", () => {
+    assert.ok(publication.includes("export type LegalApproval"), "LegalApproval type exported");
+    assert.ok(publication.includes('"legal-review"'), "legal-review mode");
+    assert.ok(publication.includes('"representative-approval"'), "representative-approval mode");
+  });
+
+  test("§16.2 legal-review mode requires lawyerReference", () => {
+    assert.ok(publication.includes("lawyerReference"), "has lawyerReference field");
+    assert.ok(publication.includes("referencia profesional"), "rejects empty lawyer reference");
+  });
+
+  test("§16.3 representative-approval records identity and evidence", () => {
+    assert.ok(publication.includes("approverName"), "records approver name");
+    assert.ok(publication.includes("approverEmail"), "records approver email");
+    assert.ok(publication.includes("evidence"), "records evidence");
+  });
+
+  test("§16.4 approvalRecord field separate from reviewReference", () => {
+    assert.ok(publication.includes("approvalRecord"), "uses approvalRecord");
+    assert.ok(!publication.includes("reviewReference: approval.approverName"), "representative name not in reviewReference");
+    assert.ok(!publication.includes("reviewReference: approval.evidence"), "representative evidence not in reviewReference");
+  });
+
+  test("§16.5 publish accepts either reviewReference or approvalRecord", () => {
+    assert.ok(publication.includes("release.reviewReference || release.approvalRecord"), "checks either approval source");
+  });
+
+  test("§16.6 CLI supports both approval modes", () => {
+    assert.ok(cli.includes("--approval-mode"), "CLI has --approval-mode flag");
+    assert.ok(cli.includes("--approver-name"), "CLI has --approver-name flag");
+    assert.ok(cli.includes("--approver-email"), "CLI has --approver-email flag");
+    assert.ok(cli.includes("--lawyer-reference"), "CLI retains --lawyer-reference flag");
+  });
+
+  test("§16.7 admin API supports both approval modes", () => {
+    assert.ok(admin.includes("approvalMode"), "admin reads approvalMode from body");
+    assert.ok(admin.includes('"representative"'), "admin maps representative mode");
+    assert.ok(admin.includes('"legal-review"'), "admin maps legal-review mode");
+  });
+
+  test("§16.8 migration adds approvalRecord column", () => {
+    const migration = readFileSync("prisma/migrations/20261214000100_legal_approval_record/migration.sql", "utf-8");
+    assert.ok(migration.includes("approvalRecord"), "migration adds approvalRecord");
+    assert.ok(migration.includes("JSONB"), "approvalRecord is JSONB");
+  });
+
+  test("§16.9 schema has approvalRecord field", () => {
+    const schema = readFileSync("prisma/schema.prisma", "utf-8");
+    assert.ok(schema.includes("approvalRecord"), "schema includes approvalRecord");
   });
 });

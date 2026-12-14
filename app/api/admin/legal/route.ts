@@ -71,9 +71,12 @@ export async function POST(req: NextRequest) {
     }
 
     if (action === "approve") {
-      const { id, hash, lawyerReference, review } = body;
+      const { id, hash, lawyerReference, approvalMode, approverName, approverEmail, approverEvidence, review } = body;
       if (!id || !hash) return NextResponse.json({ error: "id y hash requeridos." }, { status: 400 });
-      const release = await approveLegalDraft(id, hash, lawyerReference || "", review || {});
+      const approval = approvalMode === "representative"
+        ? { mode: "representative-approval" as const, approverName: approverName || "", approverEmail: approverEmail || "", evidence: approverEvidence || "" }
+        : { mode: "legal-review" as const, lawyerReference: lawyerReference || "" };
+      const release = await approveLegalDraft(id, hash, approval, review || {});
       return NextResponse.json({ id: release.id, hash: release.hash, status: release.status });
     }
 

@@ -100,6 +100,7 @@ type SavedResult = {
 };
 type InvoiceKind = "NORMAL" | "EXPORT" | "REIMBURSEMENT";
 export type InvoiceDraftPayload = {
+  sourceOrderId?: string;
   sellerId?: string;
   customerId: string;
   lines: Line[];
@@ -571,6 +572,7 @@ export function InvoiceEditor({
     setMessage("");
     try {
       const payload: InvoiceDraftPayload = {
+        sourceOrderId: draftPayload?.sourceOrderId,
         sellerId,
         customerId,
         lines,
@@ -643,6 +645,7 @@ export function InvoiceEditor({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          sourceOrderId: draftPayload?.sourceOrderId,
           customerId: customerId || undefined,
           paymentMethod: effectiveMethod,
           paidAmount: effectiveMethod === "credit" ? 0 : total,

@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { getLegalOperator, missingLegalOperatorFields } from "../lib/legal/config";
 import { legalDocuments } from "../lib/legal/catalog";
 import { prepareLegalDraft, approveLegalDraft, publishLegalRelease } from "../lib/legal/publication";
+import type { LegalApproval } from "../lib/legal/publication";
 import { getPrismaClient } from "../lib/db/prisma";
 const args = process.argv.slice(2);
 const option = (name: string) => { const index = args.indexOf(name); return index >= 0 ? args[index + 1] : undefined; };
@@ -24,7 +25,16 @@ async function main() {
     console.log({ id: release.id, hash: release.hash, status: release.status, missing: missingLegalOperatorFields() });
   } else if (action === "approve") {
     const review = JSON.parse(await readFile(option("--review-file") ?? "", "utf8"));
-    const release = await approveLegalDraft(option("--id") ?? "", option("--hash") ?? "", option("--lawyer-reference") || "", review);
+    const mode = option("--approval-mode") ?? (option("--lawyer-reference") ? "legal-review" : "");
+    let approval: LegalApproval;
+    if (mode === "legal-review") {
+      approval = { mode: "legal-review", lawyerReference: option("--lawyer-reference") ?? "" };
+    } else if (mode === "representative") {
+      approval = { mode: "representative-approval", approverName: option("--approver-name") ?? "", approverEmail: option("--approver-email") ?? "", evidence: option("--approver-evidence") ?? "Aprobación expresa del representante autorizado" };
+    } else {
+      throw new Error("Especificar --lawyer-reference (revisión jurídica) o --approval-mode representative (aprobación del representante).");
+    }
+    const release = await approveLegalDraft(option("--id") ?? "", option("--hash") ?? "", approval, review);
     console.log({ id: release.id, hash: release.hash, status: release.status });
   } else if (action === "publish") {
     if (!args.includes("--publish-reviewed-contracts")) throw new Error("Publicación requiere --publish-reviewed-contracts y el hash revisado.");

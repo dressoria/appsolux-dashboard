@@ -1,5 +1,7 @@
 "use client";
 
+import { ProductCommercialFields } from "./product-commercial-fields";
+import { ProductGallery } from "./product-gallery";
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Card, CardContent } from "@/components/ui/card";
@@ -22,6 +24,7 @@ const BASE_TABS = [
   { key: "prices", label: "Impuestos y precios" },
   { key: "stock", label: "Stock" },
   { key: "accounting", label: "Cuentas contables" },
+  { key: "commercial", label: "Catálogo comercial" },
   { key: "additional", label: "Información adicional" },
 ] as const;
 
@@ -31,6 +34,13 @@ export function ProductFormClient({ mode, product, warehouses, brands, units, ca
   const router = useRouter();
   const [tab, setTab] = useState<TabKey>("data");
   const TABS = BASE_TABS.filter((t) => t.key !== "stock" || (mode === "edit" && product?.type !== "SERVICE"));
+  const [commercial, setCommercial] = useState<Record<string, unknown>>({
+    ...Object.fromEntries(["commercialName", "commercialDescription", "benefits", "composition", "usageInstructions", "precautions", "wholesaleEnabled", "retailEnabled", "wholesaleMinimum", "wholesalePriceLevels", "retailPriceLevels", "searchAliases"].map(k => [k, product?.[k]])),
+    aliasText: ((product?.searchAliases ?? []) as string[]).join(", "),
+  });
+  const [pendingImages, setPendingImages] = useState<File[]>([]);
+  const [savedProductId, setSavedProductId] = useState(product?.id as string | undefined);
+  const savedId = useRef<string | undefined>(product?.id as string | undefined);
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
   const [error, setError] = useState("");
@@ -87,16 +97,16 @@ export function ProductFormClient({ mode, product, warehouses, brands, units, ca
     setError("");
     let redirected = false;
     try {
-      const payload: Record<string, unknown> = normalizeProductInput(form);
+      const payload: Record<string, unknown> = normalizeProductInput({ ...form, ...commercial });
       if (mode === "create" && form.initialStock && form.initialWarehouseId) {
         payload.initialStock = Number(form.initialStock);
         payload.initialWarehouseId = form.initialWarehouseId;
       }
 
-      const url = mode === "create"
+      const url = !savedId.current
         ? "/api/inventory/products"
-        : `/api/inventory/products/${product?.id}`;
-      const method = mode === "create" ? "POST" : "PATCH";
+        : `/api/inventory/products/${savedId.current}`;
+      const method = !savedId.current ? "POST" : "PATCH";
 
       const res = await fetch(url, {
         method,
@@ -110,6 +120,15 @@ export function ProductFormClient({ mode, product, warehouses, brands, units, ca
         return;
       }
 
+      const saved = await res.json();
+      savedId.current = String(saved.id);
+      setSavedProductId(savedId.current);
+      if (pendingImages.length) {
+        const body = new FormData(); pendingImages.forEach(file => body.append("files", file));
+        const upload = await fetch(`/api/inventory/products/${savedId.current}/images`, { method: "POST", body });
+        if (!upload.ok) { const err = await upload.json(); throw new Error(`Producto guardado. ${err.message ?? "No se pudieron cargar las fotografías; vuelve a intentarlo."}`); }
+        setPendingImages([]);
+      }
       router.push(`/facturacion/products?saved=${mode === "create" ? "created" : "updated"}`);
       router.refresh();
       redirected = true;
@@ -143,7 +162,7 @@ export function ProductFormClient({ mode, product, warehouses, brands, units, ca
         </div>
       </div>
 
-      <div className="flex gap-1 border-b">
+      <div className="flex gap-1 border-b overflow-x-auto">
         {TABS.map((t) => (
           <button
             key={t.key}
@@ -465,6 +484,7 @@ export function ProductFormClient({ mode, product, warehouses, brands, units, ca
             </div>
           )}
 
+          {tab === "commercial" && <div className="space-y-8"><ProductCommercialFields value={commercial} change={(key, value) => setCommercial(current => ({ ...current, [key]: value }))} /><ProductGallery productId={savedProductId} pending={pendingImages} setPending={setPendingImages} /></div>}
           {tab === "additional" && (
             <div className="space-y-4">
               <div>

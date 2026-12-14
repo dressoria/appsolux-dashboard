@@ -63,10 +63,10 @@ after(async () => { if (db) await db.$disconnect(); });
 it("Legal: unpublished draft cannot be accepted or published without lawyer review", async () => {
   await assert.rejects(validateLegalProof(db, proof));
   await assert.rejects(publishLegalRelease(release.id, release.hash), /aprobación explícita/);
-  await assert.rejects(approveLegalDraft(release.id, release.hash, "", {}), /revisión jurídica/);
+  await assert.rejects(approveLegalDraft(release.id, release.hash, { mode: "legal-review", lawyerReference: "" }, {}), /referencia profesional/);
 });
 it("Legal: sealed approval and explicit publication expose exact five versions and hashes", async () => {
-  await approveLegalDraft(release.id, release.hash, "SYNTHETIC LOCAL REVIEW ONLY", Object.fromEntries(legalReviewAreas.map((key) => [key, true])));
+  await approveLegalDraft(release.id, release.hash, { mode: "legal-review", lawyerReference: "SYNTHETIC LOCAL REVIEW ONLY" }, Object.fromEntries(legalReviewAreas.map((key) => [key, true])));
   await publishLegalRelease(release.id, release.hash);
   const bundle = await publicLegalBundle(); assert.equal(bundle.id, release.id); assert.equal(bundle.documents.length, 5);
   const current = await currentLegalRelease(); for (const doc of current.documents) assert.equal(doc.hash, contentHash(doc.content));
@@ -249,7 +249,7 @@ it("Legal: missing operator identity blocks approval and technical evidence is s
   const contents = Object.fromEntries(legalDocuments.map((d) => [d.type, `${d.title} SYNTHETIC SECOND REVIEW ${run}`]));
   const draft = await prepareLegalDraft({ version: `draft-${run}`, contents, effectiveAt: new Date("2026-01-01") });
   const ruc = process.env.LEGAL_OPERATOR_RUC; delete process.env.LEGAL_OPERATOR_RUC;
-  await assert.rejects(approveLegalDraft(draft.id, draft.hash, "local review", Object.fromEntries(legalReviewAreas.map((key) => [key, true]))), /incompleta/);
+  await assert.rejects(approveLegalDraft(draft.id, draft.hash, { mode: "legal-review", lawyerReference: "local review" }, Object.fromEntries(legalReviewAreas.map((key) => [key, true]))), /incompleta/);
   process.env.LEGAL_OPERATOR_RUC = ruc;
   const c = await company(); process.env.LEGAL_TECHNICAL_RETENTION_DAYS = "2"; process.env.LEGAL_IP_HASH_SECRET = "synthetic-test-only-secret";
   const intent = await createCheckoutIntent({ tenantId: c.tenant.id, userId: c.user.id, planCode: "BASIC", billingInterval: "YEARLY", legalProof: proof, technicalEvidence: { ip: "127.0.0.1", userAgent: "Synthetic local browser" } });

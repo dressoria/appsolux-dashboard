@@ -47,7 +47,7 @@ before(async () => {
   secondWarehouseId = (await db.inventoryWarehouse.create({ data: { tenantId, code: "SECOND", name: "Second" } })).id;
   const product = await db.lightweightProduct.create({ data: { tenantId, name: "Real test service", primaryCode: "TEST-1", price: 10, taxRate: 15, type: "SERVICE", trackInventory: false } }); productId = product.id;
   foreignProductId = (await db.lightweightProduct.create({ data: { tenantId: otherTenantId, name: "PRIVATE OTHER TENANT", price: 999, type: "SERVICE" } })).id;
-  const c = await db.lightweightCustomer.create({ data: { tenantId, name: "Integration customer", identificationType: "PASSPORT", identification: `PASS-${runId}` } }); customerId = c.id;
+  const c = await db.lightweightCustomer.create({ data: { tenantId, name: "Integration customer", dispatchWithoutAdvance: true, prepaymentRequired: false, creditTermsDays: 30, creditLimit: 10000, identificationType: "PASSPORT", identification: `PASS-${runId}` } }); customerId = c.id;
   foreignCustomerId = (await db.lightweightCustomer.create({ data: { tenantId: otherTenantId, name: "PRIVATE CUSTOMER" } })).id;
   const profile = await db.sriTaxpayerProfile.create({ data: { tenantId, legalName: "API TEST", ruc: "1790016919001", environment: "TEST" } });
   const est = await db.sriEstablishment.create({ data: { tenantId, profileId: profile.id, code: "001", name: "Main", address: "Test" } });

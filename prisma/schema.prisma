@@ -1078,6 +1078,19 @@ model LightweightProduct {
   iceRate                Decimal?               @db.Decimal(7, 4)
   price4                 Decimal?               @db.Decimal(12, 2)
   auxiliaryTransportCode String?
+  commercialName         String?
+  searchAliases          String[]               @default([])
+  commercialDescription  String?
+  benefits               String?
+  composition            String?
+  usageInstructions      String?
+  precautions            String?
+  wholesaleEnabled       Boolean?
+  retailEnabled          Boolean?
+  wholesaleMinimum       Decimal?               @db.Decimal(12, 4)
+  wholesalePriceLevels   String[]               @default([])
+  retailPriceLevels      String[]               @default([])
+  images                 ProductImage[]
   imageStorageKey        String?
   defaultWarehouseId     String?
   unitId                 String?
@@ -1120,6 +1133,7 @@ model LightweightProduct {
   salesOrderItems            SalesOrderItem[]
   externalSalesDocumentItems ExternalSalesDocumentItem[]
 
+  @@unique([id, tenantId])
   @@unique([tenantId, primaryCode])
   @@unique([tenantId, barcode])
   @@index([tenantId])
@@ -1195,6 +1209,11 @@ model LightweightCustomer {
   gender                      String?
   notes                       String?
   isActive                    Boolean                                @default(true)
+  dispatchWithoutAdvance      Boolean                                @default(false)
+  prepaymentRequired          Boolean                                @default(true)
+  creditTermsDays             Int?
+  creditLimit                 Decimal?                               @db.Decimal(12, 2)
+  commercialBlocked           Boolean                                @default(false)
   balance                     Decimal                                @default(0) @db.Decimal(12, 2)
   relatedCustomerId           String?
   invoiceThirdPartyCustomerId String?
@@ -3694,30 +3713,33 @@ model UserHomePreference {
 // ── Sales Orders ─────────────────────────────────────────────────────
 
 model SalesOrder {
-  id               String           @id @default(cuid())
-  tenantId         String
-  number           Int
-  customerId       String?
-  customerSnapshot Json?
-  warehouseId      String?
-  issueDate        DateTime         @default(now())
-  expectedDate     DateTime?
-  sellerName       String?
-  status           SalesOrderStatus @default(DRAFT)
-  observation      String?
-  subtotal         Decimal          @default(0) @db.Decimal(12, 2)
-  discount         Decimal          @default(0) @db.Decimal(12, 2)
-  tax              Decimal          @default(0) @db.Decimal(12, 2)
-  total            Decimal          @default(0) @db.Decimal(12, 2)
-  convertedSaleId  String?
-  createdByUserId  String
-  createdAt        DateTime         @default(now())
-  updatedAt        DateTime         @updatedAt
+  id                   String                 @id @default(cuid())
+  tenantId             String
+  number               Int
+  customerId           String?
+  customerSnapshot     Json?
+  warehouseId          String?
+  issueDate            DateTime               @default(now())
+  expectedDate         DateTime?
+  sellerName           String?
+  status               SalesOrderStatus       @default(DRAFT)
+  observation          String?
+  subtotal             Decimal                @default(0) @db.Decimal(12, 2)
+  discount             Decimal                @default(0) @db.Decimal(12, 2)
+  tax                  Decimal                @default(0) @db.Decimal(12, 2)
+  total                Decimal                @default(0) @db.Decimal(12, 2)
+  reservationExpiresAt DateTime?
+  reservations         InventoryReservation[]
+  convertedSaleId      String?
+  createdByUserId      String
+  createdAt            DateTime               @default(now())
+  updatedAt            DateTime               @updatedAt
 
   tenant   Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   customer LightweightCustomer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
   items    SalesOrderItem[]
 
+  @@unique([id, tenantId])
   @@unique([tenantId, number])
   @@index([tenantId])
   @@index([tenantId, status])
@@ -3999,7 +4021,6 @@ model SalesSriSyncJob {
 
 }
 
-
 model SalesSriSyncDocument {
   id          String   @id @default(cuid())
   tenantId    String
@@ -4020,7 +4041,6 @@ model SalesSriSyncDocument {
   @@index([tenantId, accessKey, outcome])
   @@index([jobId, queryDate])
 }
-
 
 // Integration secrets are never persisted. Full access is an explicit scope snapshot.
 model UserApiKey {
@@ -4145,6 +4165,7 @@ model LegalRelease {
   status          LegalPublicationStatus @default(DRAFT)
   operator        Json
   reviewReference String?
+  approvalRecord  Json?
   publishedAt     DateTime?
   effectiveAt     DateTime
   createdAt       DateTime               @default(now())
@@ -4257,4 +4278,38 @@ model SaleRefund {
   @@unique([tenantId, method, reference])
   @@index([tenantId, obligationId])
   @@index([salePaymentId])
+}
+
+// Metadata only. Files remain on the existing persistent product-images volume.
+model ProductImage {
+  id              String             @id @default(cuid())
+  tenantId        String
+  productId       String
+  storageKey      String             @unique
+  mimeType        String
+  byteSize        Int
+  width           Int
+  height          Int
+  category        String             @default("OTHER")
+  position        Int                @default(0)
+  isPrimary       Boolean            @default(false)
+  externalEnabled Boolean            @default(false)
+  createdAt       DateTime           @default(now())
+  product         LightweightProduct @relation(fields: [productId, tenantId], references: [id, tenantId], onDelete: Cascade)
+
+  @@index([tenantId, productId, position])
+}
+
+model InventoryReservation {
+  id          String     @id @default(cuid())
+  tenantId    String
+  orderId     String
+  warehouseId String
+  productId   String
+  quantity    Decimal    @db.Decimal(14, 4)
+  expiresAt   DateTime
+  order       SalesOrder @relation(fields: [orderId, tenantId], references: [id, tenantId], onDelete: Cascade)
+
+  @@unique([orderId, warehouseId, productId])
+  @@index([tenantId, warehouseId, productId, expiresAt])
 }

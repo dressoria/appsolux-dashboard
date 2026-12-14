@@ -49,19 +49,19 @@ export async function PATCH(request: NextRequest, context: Context) {
     if (order.status === "CONVERTED") {
       return NextResponse.json({ error: "Orden ya convertida", convertedSaleId: order.convertedSaleId }, { status: 409 });
     }
-    if (order.status === "CANCELLED") {
-      return NextResponse.json({ error: "Orden cancelada, no se puede convertir" }, { status: 409 });
+    if (order.status !== "CONFIRMED") {
+      return NextResponse.json({ error: "Confirma la orden antes de convertirla" }, { status: 409 });
     }
 
     const draftPayload = {
       customerId: order.customerId,
       warehouseId: order.warehouseId,
       observation: order.observation,
-      items: order.items.map((item) => ({
+      lines: order.items.map((item) => ({
         productId: item.productId,
         quantity: Number(item.quantity),
-        price: Number(item.unitPrice),
-        discountAmount: Number(item.discount),
+        unitPrice: Number(item.unitPrice),
+        discountPct: Number(item.quantity) * Number(item.unitPrice) > 0 ? Number(item.discount) / (Number(item.quantity) * Number(item.unitPrice)) * 100 : 0,
         taxRate: Number(item.taxRate),
         description: item.description,
       })),

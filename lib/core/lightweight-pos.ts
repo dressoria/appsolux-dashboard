@@ -5,6 +5,7 @@ import { assertNoBlockingSriDocument } from "@/lib/core/sale-cancellation-guards
 import { assertSalePaymentMethod, paymentDate, paymentText, salePaymentMoney, saleRequestFingerprint, saleRequestKey, settledDocumentAmount, validateSalePayments } from "@/lib/core/sale-payment-validation";
 import { reverseJournalEntry } from "@/lib/core/accounting-journal";
 import "@/lib/security/server-only";
+import { lockInventory, consumeOrderReservation, inventoryDemand as buildInventoryDemand } from "./inventory-reservations";
 import { postSaleJournal, postCogsJournal } from "@/lib/core/treasury/accounting";
 
 import {
@@ -121,6 +122,8 @@ export type SalePaymentInput = {
 };
 
 export type CreateSaleInput = {
+  sourceOrderId?: string;
+  enforceCommercialTerms?: boolean;
   tenantId: string;
   createdByUserId?: string;
   treasuryAccountId?: string;
@@ -586,6 +589,8 @@ export async function adjustProductStock(input: AdjustStockInput) {
   const prisma = getPrismaClient();
 
   return prisma.$transaction(async (tx) => {
+    await lockInventory(tx, input.tenantId);
+    if (await tx.inventoryReservation.count({ where: { tenantId: input.tenantId, productId: input.productId, expiresAt: { gt: new Date() } } })) throw new Error("Este producto tiene reservas vigentes. Usa el ajuste por bodega.");
     const product = await tx.lightweightProduct.findFirst({
       where: {
         id: input.productId,
@@ -1066,6 +1071,9 @@ export async function createSale(input: CreateSaleInput) {
         return existing;
       }
     }
+    await lockInventory(tx, input.tenantId);
+    if (!resolvedWarehouseId) resolvedWarehouseId = (await tx.inventoryWarehouse.findFirst({ where: { tenantId: input.tenantId, active: true, isDefault: true } }))?.id ?? null;
+    if (input.sourceOrderId) await consumeOrderReservation(tx, { ...input, sourceOrderId: input.sourceOrderId, warehouseId: resolvedWarehouseId ?? undefined });
     const saleCount = await tx.lightweightSale.count({ where: { tenantId: input.tenantId, status: { not: "canceled" } } });
     await assertLimitAvailable(input.tenantId, "receipts", saleCount);
     const productIds = [...new Set(input.items.map((item) => item.productId))];
@@ -1214,6 +1222,11 @@ export async function createSale(input: CreateSaleInput) {
       throw new Error("Las ventas fiadas requieren un cliente.");
     }
 
+    if (input.enforceCommercialTerms && input.customerId) {
+      const customer = await tx.lightweightCustomer.findFirstOrThrow({ where: { id: input.customerId, tenantId: input.tenantId } });
+      if (!customer.isActive || customer.commercialBlocked) throw new Error("Cliente bloqueado para operaciones comerciales.");
+      if (balanceImpact.gt(0) && (customer.prepaymentRequired || !customer.dispatchWithoutAdvance || !customer.creditTermsDays || customer.creditLimit == null || customer.balance.add(balanceImpact).gt(customer.creditLimit))) throw new Error("El cliente requiere pago anticipado o no dispone de crédito autorizado suficiente.");
+    }
     const creditPayment = resolvedPayments.find((p) => p.method === "credit");
     const saleDueDate = creditPayment?.dueDate
       ?? paymentDate(input.dueDate) ?? null;
@@ -1271,26 +1284,9 @@ export async function createSale(input: CreateSaleInput) {
       },
     });
 
-    const inventoryDemand = new Map<string, number>();
-    for (const item of saleItems) {
-      if (item.product.type === "PRODUCT" && item.product.trackInventory) {
-        inventoryDemand.set(
-          item.product.id,
-          (inventoryDemand.get(item.product.id) ?? 0) + item.quantity,
-        );
-      }
-      if (item.product.type === "COMBO") {
-        for (const component of item.product.comboItems) {
-          if (component.componentProduct.trackInventory) {
-            inventoryDemand.set(
-              component.componentProductId,
-              (inventoryDemand.get(component.componentProductId) ?? 0) +
-                Number(component.quantity) * item.quantity,
-            );
-          }
-        }
-      }
-    }
+    const resolvedDemand = await buildInventoryDemand(tx, input.tenantId, saleItems.map(item => ({ productId: item.product.id, quantity: item.quantity })));
+    const inventoryDemand = new Map([...resolvedDemand].map(([id, quantity]) => [id, quantity.toNumber()]));
+    if (input.enforceCommercialTerms && inventoryDemand.size && !resolvedWarehouseId) throw new Error("Selecciona una bodega activa para registrar la venta de inventario.");
 
     const inventoryProducts = await tx.lightweightProduct.findMany({
       where: {
@@ -1305,6 +1301,15 @@ export async function createSale(input: CreateSaleInput) {
       }
     }
 
+    // Aggregate duplicate lines and shared combo components before checking.
+    for (const [productId, quantity] of inventoryDemand) {
+      const reserved = await tx.inventoryReservation.aggregate({ where: { tenantId: input.tenantId, productId, ...(resolvedWarehouseId ? { warehouseId: resolvedWarehouseId } : {}), expiresAt: { gt: new Date() } }, _sum: { quantity: true } });
+      if (resolvedWarehouseId) {
+        const balance = await tx.inventoryStockBalance.findUnique({ where: { tenantId_warehouseId_productId: { tenantId: input.tenantId, warehouseId: resolvedWarehouseId, productId } } });
+        if (!balance || balance.quantity.sub(reserved._sum.quantity ?? 0).lt(quantity)) throw new Error("Stock disponible insuficiente en la bodega seleccionada.");
+      } else if (Number(reserved._sum.quantity ?? 0) > 0) throw new Error("Selecciona una bodega para respetar las reservas vigentes.");
+    }
+    if (input.sourceOrderId) await tx.salesOrder.update({ where: { id: input.sourceOrderId, tenantId: input.tenantId }, data: { status: "CONVERTED", convertedSaleId: sale.id } });
     for (const [productId, quantity] of inventoryDemand) {
       await tx.lightweightProduct.update({
         where: { id: productId },

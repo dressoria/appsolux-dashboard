@@ -101,7 +101,7 @@ export async function integrationApi(request: Request, path: string, overrides: 
       if (claimId) throw new ApiError(500, "INVALID_HANDLER_RESPONSE", "Respuesta de escritura inválida.");
       headers.forEach((v, k) => result.headers.set(k, v)); output = result; return result;
     }
-    const stored: StoredResponse = { body: JSON.parse(JSON.stringify({ ok: true, data: publicPayload(result.data), meta: { ...result.meta, requestId } })), status: result.status ?? (request.method === "POST" ? 201 : 200) };
+    const stored: StoredResponse = { body: JSON.parse(JSON.stringify({ ok: true, data: publicPayload(result.data, actor.scopes), meta: { ...result.meta, requestId } })), status: result.status ?? (request.method === "POST" ? 201 : 200) };
     if (claimId) await deps.finish(claimId, stored);
     output = Response.json(stored.body, { status: stored.status, headers });
     return output;

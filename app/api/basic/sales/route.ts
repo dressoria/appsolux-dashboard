@@ -153,6 +153,7 @@ export async function POST(request: Request) {
         typeof body.customerId === "string" && body.customerId
           ? body.customerId
           : undefined,
+      sourceOrderId: typeof body.sourceOrderId === "string" ? body.sourceOrderId : undefined,
       warehouseId: typeof body.warehouseId === "string" ? body.warehouseId : undefined,
       invoiceKind: body.invoiceKind === "EXPORT" || body.invoiceKind === "REIMBURSEMENT" ? body.invoiceKind : undefined,
       dueDate: typeof body.dueDate === "string" ? body.dueDate : undefined,

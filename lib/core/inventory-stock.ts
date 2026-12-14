@@ -1,4 +1,5 @@
 import "@/lib/security/server-only";
+import { lockInventory } from "./inventory-reservations";
 import { getPrismaClient } from "@/lib/db/prisma";
 import { Decimal } from "@prisma/client/runtime/library";
 import type { PrismaClient } from "@prisma/client";
@@ -47,12 +48,18 @@ export async function updateBalance(
   delta: Decimal,
   allowNegative: boolean,
 ) {
+  await lockInventory(tx, tenantId);
   const existing = await tx.inventoryStockBalance.findUnique({
     where: {
       tenantId_warehouseId_productId: { tenantId, warehouseId, productId },
     },
   });
 
+  // Return a business error before a database guard rejects the write.
+  if (delta.isNegative()) {
+    const reserved = await tx.inventoryReservation.aggregate({ where: { tenantId, warehouseId, productId, expiresAt: { gt: new Date() } }, _sum: { quantity: true } });
+    if (reserved._sum.quantity?.gt(0) && (existing?.quantity ?? new Decimal(0)).add(delta).lt(reserved._sum.quantity)) throw new Error("Stock comprometido en reservas vigentes.");
+  }
   const currentQty = existing?.quantity ?? new Decimal(0);
   const newQty = currentQty.add(delta);
 

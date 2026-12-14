@@ -77,7 +77,7 @@ test("registry, OpenAPI and scopes agree; static routes win over IDs", () => {
   const routes = API_ROUTES.map(r => `${r.method}:${r.path}`); assert.equal(new Set(routes).size, routes.length);
   const openapi = openApiDocument();
   for (const r of API_ROUTES) { assert.ok(openapi.paths[`/${r.path}`]?.[r.method.toLowerCase()]); for (const s of r.scopes) assert.ok(API_SCOPES.some(d => d.id === s)); }
-  for (const s of API_SCOPES) assert.ok(API_ROUTES.some(r => r.scopes.includes(s.id) || s.id === "prices:manage"), `No route for ${s.id}`);
+  for (const s of API_SCOPES) assert.ok(API_ROUTES.some(r => r.scopes.includes(s.id) || ["prices:manage", "customers:terms:read"].includes(s.id)), `No route for ${s.id}`);
   assert.equal(matchRoute("GET", "admin/billing"), null);
 });
 

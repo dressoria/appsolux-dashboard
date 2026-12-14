@@ -1,6 +1,6 @@
 import type { AppsoluxPermission, AppsoluxUser } from "@/types/user";
 
-export const API_CATALOG_VERSION = 1;
+export const API_CATALOG_VERSION = 2;
 export const API_MODULES = {
   customers: "Clientes", suppliers: "Proveedores", products: "Productos y servicios",
   inventory: "Inventario", sales: "Ventas", proformas: "Proformas",
@@ -21,6 +21,8 @@ export const API_SCOPES = [
   scope("suppliers:create", "suppliers", "Crear proveedores", "erp:manage"),
   scope("suppliers:update", "suppliers", "Actualizar proveedores", "erp:manage"),
   scope("suppliers:deactivate", "suppliers", "Desactivar proveedores", "erp:manage"),
+  scope("products:images:read", "products", "Descargar fotografías comerciales habilitadas", "erp:read"),
+  scope("customers:terms:read", "customers", "Consultar condiciones de crédito y despacho", "erp:read"),
   scope("products:read", "products", "Consultar productos y servicios", "erp:read"),
   scope("products:create", "products", "Crear productos y servicios", "erp:manage"),
   scope("products:update", "products", "Actualizar productos", "erp:manage"),

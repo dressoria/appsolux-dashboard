@@ -191,3 +191,21 @@ FACTUROM_API_TEST_DATABASE_URL='postgresql://USUARIO@127.0.0.1:PUERTO/facturom_a
 El runner rechaza destinos externos. La migración aditiva es `prisma/migrations/20261109180000_add_integration_api_keys/migration.sql`. Se probó únicamente sobre PostgreSQL temporal, después del esquema previo con los cambios locales acumulados de pagos. No se ejecutaron migraciones en producción.
 
 Antes de una subida conjunta autorizada, revisar el historial acumulado, las migraciones de transferencias y Paddle, el origen público HTTPS y los servicios SRI. Aplicar migraciones y desplegar requieren una fase posterior autorizada. El informe de entrega contiene los resultados y pendientes reales de calidad.
+
+
+## Catálogo comercial y fotografías (13-12-2026)
+
+La API v1 ahora incluye contenido comercial opcional, búsqueda de alias y precios por canal (`GET /products?channel=wholesale|retail`). Los decimales siguen serializándose como cadenas; sin canal se conserva el acceso a los cuatro precios existentes. Las fotos habilitadas incluyen `id`, tipo, dimensiones, clasificación y `downloadUrl` autenticado.
+
+- GET `/products/{id}/images`: metadatos de fotos habilitadas.
+- GET `/products/{id}/images/{imageId}`: binario JPG/PNG/WEBP real.
+- Ambas requieren `products:read` y el nuevo `products:images:read`.
+- Las condiciones de anticipo/crédito requieren `customers:terms:read`, además de `customers:read`. Se conserva `customerType` para clasificación.
+- Los nuevos scopes no se añaden a claves existentes, ni siquiera Full Access.
+- GET `/inventory/stock` distingue `physicalQuantity`, `reservedQuantity` y `availableQuantity` por bodega, dentro de una lectura consistente.
+- Confirmar una orden por la ruta existente reserva stock; crear el borrador no reserva. Cancelar o vencer libera disponible. POST `/sales` con `sourceOrderId` consume la reserva y registra la venta dentro de una transacción, validando cliente, bodega y cantidades.
+- Las credenciales API no pueden modificar las nuevas autorizaciones de crédito. Una venta API con saldo pendiente requiere autorización administrativa y crédito disponible.
+
+En n8n, HTTP Request → GET a la URL de descarga con Header Auth → Response Format **File**, Put Output in Field **data**. El siguiente nodo recibe `$binary.data` para adjuntar en Chatwoot. No convertir el JSON de metadatos a una imagen ni incluir la clave en la URL.
+
+Informe completo con solicitudes, respuestas, scopes para Ely, almacenamiento persistente, respaldo/restauración, pruebas y límites: [FACTUROM-CATALOGO-COMERCIAL.md](FACTUROM-CATALOGO-COMERCIAL.md). Migración aditiva preparada: `20261213000100_commercial_catalog`; aplicación y despliegue de producción permanecen pendientes.

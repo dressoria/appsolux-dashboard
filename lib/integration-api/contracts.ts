@@ -7,7 +7,8 @@ const shape = (properties: Record<string, Schema>, required: string[] = []): Sch
 const array = (items: Schema): Schema => ({ type: "array", items, minItems: 1, maxItems: 200 });
 const line = shape({ ...fields(["productId", "description", "observation"]), ...fields(["quantity", "unitPrice", "discount", "discountAmount", "taxRate"], numeric) }, ["productId", "quantity"]);
 const customer = { ...fields(["name", "tradeName", "phone", "email", "address", "country", "province", "city", "parish", "sector", "zone", "groupName", "customerType", "customerOrigin", "assignedSellerId", "identification", "notes", "gender", "relatedCustomerId", "invoiceThirdPartyCustomerId"]), identificationType: { type: "string", enum: ["RUC", "CEDULA", "PASSPORT", "FOREIGN_ID"] }, phoneNumbers: { type: "array", items: text }, additionalEmails: { type: "array", items: text }, ...fields(["isRelated", "isForeign", "invoiceThirdParty"], flag) };
-const product = { ...fields(["name", "description", "primaryCode", "barcode", "auxiliaryCode", "auxiliaryTransportCode", "categoryId", "unitId", "brandId", "defaultWarehouseId", "salesAccountId", "inventoryAccountId", "cogsAccountId", "purchaseAccountId", "color", "additionalComment", "warrantyUnit"]), ...fields(["price", "price2", "price3", "price4", "cost", "taxRate", "minStock", "warrantyDuration"], numeric), ...fields(["isActive", "trackInventory", "isProcessed"], flag), type: { type: "string", enum: ["PRODUCT", "SERVICE", "COMBO"] }, taxCategory: { type: "string", enum: ["TAXABLE", "ZERO", "NON_OBJECT", "EXEMPT"] } };
+const commercial = { ...fields(["commercialName", "commercialDescription", "benefits", "composition", "usageInstructions", "precautions"]), searchAliases: { type: "array", items: text }, ...fields(["wholesaleEnabled", "retailEnabled"], flag), wholesaleMinimum: { ...numeric, nullable: true }, wholesalePriceLevels: { type: "array", items: { type: "string", enum: ["price", "price2", "price3", "price4"] } }, retailPriceLevels: { type: "array", items: { type: "string", enum: ["price", "price2", "price3", "price4"] } } };
+const product = { ...commercial, ...fields(["name", "description", "primaryCode", "barcode", "auxiliaryCode", "auxiliaryTransportCode", "categoryId", "unitId", "brandId", "defaultWarehouseId", "salesAccountId", "inventoryAccountId", "cogsAccountId", "purchaseAccountId", "color", "additionalComment", "warrantyUnit"]), ...fields(["price", "price2", "price3", "price4", "cost", "taxRate", "minStock", "warrantyDuration"], numeric), ...fields(["isActive", "trackInventory", "isProcessed"], flag), type: { type: "string", enum: ["PRODUCT", "SERVICE", "COMBO"] }, taxCategory: { type: "string", enum: ["TAXABLE", "ZERO", "NON_OBJECT", "EXEMPT"] } };
 const docLine = shape({ ...fields(["productId", "code", "productName", "description", "taxCategory"]), ...fields(["quantity", "unitPrice", "discount", "taxRate", "tax", "subtotal", "total"], numeric) }, ["productName", "quantity", "unitPrice", "subtotal", "total"]);
 const document = { ...fields(["sourceSriDocumentId", "type", "reason", "customerName", "customerIdentification", "customerEmail", "customerAddress", "customerId", "warehouseId", "observation", "status"]), issueDate: iso, expectedDate: iso, ...fields(["subtotal", "discount", "tax", "total"], numeric), items: array(docLine), reasons: array(shape({ description: text, ...fields(["amount", "taxRate", "tax", "total"], numeric) }, ["description", "amount", "total"])) };
 const payment = shape({ method: { type: "string", enum: ["cash", "check", "deposit", "transfer", "debit_card", "credit_card", "card", "credit"] }, amount: numeric, ...fields(["treasuryAccountId", "referenceNumber", "batchNumber", "voucherNumber", "dueDate"]) }, ["method", "amount"]);
@@ -33,7 +34,7 @@ export function requestSchema(method: string, path: string): Schema {
   if (path === "inventory/physical-counts") return shape({ warehouseId: text, notes: text }, ["warehouseId"]);
   if (path === "inventory/physical-counts/{id}") return shape({ productId: text, countedQuantity: numeric }, ["productId", "countedQuantity"]);
   if (path.startsWith("proformas")) return shape({ customerId: text, establishmentId: text, issueDate: iso, validUntil: iso, observation: text, items: array(line) }, ["items"]);
-  if (path === "sales") return shape({ ...fields(["customerId", "warehouseId", "treasuryAccountId", "invoiceKind", "dueDate", "shipmentGuideId", "establishmentId", "issuePointId", "sriPaymentCode", "notes", "paymentMethod"]), paidAmount: numeric, items: array(line), payments: array(payment), exportData: { type: "object" }, reimbursementData: { type: "object" } }, ["paymentMethod", "items"]);
+  if (path === "sales") return shape({ ...fields(["customerId", "warehouseId", "treasuryAccountId", "invoiceKind", "dueDate", "shipmentGuideId", "sourceOrderId", "establishmentId", "issuePointId", "sriPaymentCode", "notes", "paymentMethod"]), paidAmount: numeric, items: array(line), payments: array(payment), exportData: { type: "object" }, reimbursementData: { type: "object" } }, ["paymentMethod", "items"]);
   if (path === "sales/{id}/payments") return shape({ method: text, amount: numeric, treasuryAccountId: text }, ["method", "amount"]);
   if (["sales/orders", "credit-notes", "debit-notes"].includes(path)) return shape(document, path === "debit-notes" ? ["sourceSriDocumentId", "reasons"] : ["items", ...(path === "credit-notes" ? ["sourceSriDocumentId"] : [])]);
   if (path === "invoices") return shape({ saleId: text, establishmentId: text, issuePointId: text }, ["saleId"]);
@@ -53,6 +54,7 @@ export function queryParameters(path: string) {
   if (path === "sri/received") path = "purchases";
   const names = new Set<string>();
   if (["products", "customers", "suppliers", "proformas", "accounting/journal", "purchases"].includes(path)) names.add("q");
+  if (path === "products" || path === "products/{id}") names.add("channel");
   if (path === "products") ["type", "categoryId", "brandId", "isActive"].forEach(s => names.add(s));
   if (["sales", "invoices", "sri/documents", "inventory/transfers", "purchases"].includes(path)) names.add("status");
   if (["inventory/stock", "inventory/movements", "inventory/kardex"].includes(path)) { names.add("productId"); names.add("warehouseId"); }
@@ -76,3 +78,21 @@ const paginatedPaths = new Set([
   "treasury/cash", "treasury/banks", "treasury/movements", "treasury/receivables", "treasury/payables", "accounting/journal", "users",
 ]);
 export function supportsPagination(path: string) { return paginatedPaths.has(path); }
+
+export const commercialResponseSchemas = {
+  ProductImage: shape({ ...fields(["id", "mimeType", "downloadUrl", "category"]), ...fields(["byteSize", "width", "height", "position"], numeric), ...fields(["isPrimary", "externalEnabled"], flag) }, ["id", "mimeType", "downloadUrl"]),
+  CommercialProduct: { ...shape({ ...product, ...fields(["price", "price2", "price3", "price4", "cost", "taxRate", "wholesaleMinimum"], { type: "string", nullable: true, description: "Decimal exacto" }), id: text, images: { type: "array", items: { $ref: "#/components/schemas/ProductImage" } }, authorizedPrices: { type: "object", additionalProperties: numeric } }, ["id", "name"]), additionalProperties: true },
+  CommercialCustomer: { ...shape({ ...customer, id: text, isActive: flag, dispatchWithoutAdvance: flag, prepaymentRequired: flag, commercialBlocked: flag, creditTermsDays: { type: "integer", nullable: true }, creditLimit: { type: "string", nullable: true, description: "Decimal exacto; requiere customers:terms:read" } }, ["id", "name"]), additionalProperties: true },
+  AvailableStock: { ...shape({ ...fields(["id", "productId", "warehouseId"]), ...fields(["quantity", "physicalQuantity", "reservedQuantity", "availableQuantity"], { type: "string", description: "Decimal exacto por bodega" }) }), additionalProperties: true },
+};
+export function responseDataSchema(path: string): Schema {
+  const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
+  const page = (name: string) => shape({ items: { type: "array", items: ref(name) }, total: { type: "integer" } });
+  if (path === "products/{id}/images") return { type: "array", items: ref("ProductImage") };
+  if (path === "products") return page("CommercialProduct");
+  if (path === "products/{id}") return ref("CommercialProduct");
+  if (path === "customers") return page("CommercialCustomer");
+  if (path === "customers/{id}") return { type: "object", properties: { customer: ref("CommercialCustomer"), summary: { type: "object", additionalProperties: true }, recentSales: { type: "array", items: { type: "object", additionalProperties: true } } } };
+  if (path === "inventory/stock") return page("AvailableStock");
+  return {};
+}

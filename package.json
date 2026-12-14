@@ -78,7 +78,12 @@
     "test:mobile-auth": "node --experimental-test-module-mocks --import tsx --test lib/core/mobile-auth.test.ts",
     "test:phase9": "node --experimental-strip-types --test lib/core/phase9-integral-validation.test.ts",
     "test:onboarding": "node --experimental-strip-types --test lib/core/onboarding-redesign.test.ts",
-    "test:legal-closure": "node --experimental-strip-types --test lib/core/legal-contractual-closure.test.ts"
+    "test:legal-closure": "node --experimental-strip-types --test lib/core/legal-contractual-closure.test.ts",
+    "test:catalog": "NODE_OPTIONS='--conditions=react-server' tsx --test lib/core/product-commercial.test.ts lib/integration-api/commercial-postgres.test.ts",
+    "test:catalog-browser": "node scripts/catalog/verify-browser.cjs",
+    "catalog:storage": "NODE_OPTIONS='--conditions=react-server' tsx scripts/catalog/storage.ts",
+    "test:catalog-http": "node --experimental-test-module-mocks --conditions=react-server --import tsx --test lib/core/product-images-http.test.ts",
+    "test:catalog-migration": "node scripts/catalog/verify-migration.mjs"
   },
   "dependencies": {
     "@clerk/nextjs": "^7.5.6",
@@ -106,7 +111,8 @@
     "tailwind-merge": "^3.5.0",
     "tsx": "^4.23.15",
     "tw-animate-css": "^1.4.0",
-    "unzipper": "^0.12.3"
+    "unzipper": "^0.12.3",
+    "sharp": "0.35.3"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",

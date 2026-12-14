@@ -18,6 +18,8 @@ export const API_ROUTES: ApiRoute[] = [
   route("PATCH", "suppliers/{id}", ["suppliers:update"], "Actualizar proveedor", op.suppliersSave(true)),
   route("DELETE", "suppliers/{id}", ["suppliers:deactivate"], "Desactivar proveedor", op.suppliersDeactivate),
   route("GET", "products", ["products:read"], "Listar productos", op.productsList),
+  route("GET", "products/{id}/images", ["products:read", "products:images:read"], "Consultar fotografías habilitadas", op.productImagesList),
+  route("GET", "products/{id}/images/{imageId}", ["products:read", "products:images:read"], "Descargar fotografía binaria habilitada", op.productImagesDownload),
   route("GET", "products/{id}", ["products:read"], "Consultar producto", op.productsDetail),
   route("POST", "products", ["products:create"], "Crear producto o servicio", op.productsSave(), { example: { name: "Servicio de integración", primaryCode: "API-SERVICE", type: "SERVICE", price: 25, taxRate: 15, trackInventory: false } }),
   route("PATCH", "products/{id}", ["products:update"], "Actualizar producto (precios requieren prices:manage)", op.productsSave(true)),

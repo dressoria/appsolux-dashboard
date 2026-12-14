@@ -1,6 +1,6 @@
 # FACTUROM — Registro maestro de cierre
 
-Fecha de actualización: 2026-12-13 (America/Guayaquil). Última fase cerrada: 9. Tarea C (documentación contractual) en curso. Fuente permanente de seguimiento. No eliminar ni declarar resuelto un pendiente sin evidencia; al cerrar una fase, actualizar estado, evidencia y siguiente paso. Trabajo local: sin commit, push ni despliegue.
+Fecha de actualización: 2026-12-14 (America/Guayaquil). Última fase cerrada: 9. Cierre definitivo legal: todas las decisiones del propietario incorporadas, sistema de aprobación modificado para dos modalidades, documentos contractuales con contenido final, procedimiento de publicación documentado. Fase 10 en desarrollo independiente; ambos trabajos preparados para despliegue consolidado. Fuente permanente de seguimiento. No eliminar ni declarar resuelto un pendiente sin evidencia; al cerrar una fase, actualizar estado, evidencia y siguiente paso. Trabajo local: sin commit, push ni despliegue.
 
 ## Fases y evidencia conservada
 
@@ -30,6 +30,8 @@ Fecha de actualización: 2026-12-13 (America/Guayaquil). Última fase cerrada: 9
 | Fase 6: cierre integral de contabilidad | Implementada y validada localmente | [Informe de Fase 6](fase-6-informe-cierre.md). Corrección IVA en NC venta, 3 asientos automáticos nuevos (COGS, NC compra, ajuste inventario), saldos iniciales, conciliación contable, protección catálogo fortalecida, reapertura auditada. 65 tests nuevos + 1003 regresión, 0 nuevos fallidos; tsc limpio; build exitoso; 0 migraciones nuevas; 8 previas preservadas; sin despliegue. |
 | Fase 6.1: plan contable ecuatoriano | Implementada y validada localmente | [Informe de Fase 6.1](fase-6.1-informe-cierre.md). Catálogo Supercias NIIF precargado (~300 cuentas, 80+ casilleros F101), inicialización idempotente, homologación tributaria F101 con UI, exportación Excel/PDF, flujo de efectivo, cambios en patrimonio, asientos de retención emitida/recibida, corrección IVA ND. 44 tests nuevos + 65 Fase 6 + 57 Fase 4.6, 0 fallidos; tsc+eslint limpios; 1 migración nueva (9 total); sin despliegue. |
 | Migración `20261208100000_phase_6_1_ecuador_catalog` | Pendiente de producción | superciaCode + origin en AccountingAccount, version en AccountingPlan; novena en orden de despliegue. |
+| Migración `20261213000100_commercial_catalog` | Pendiente de producción (Fase 10) | Catálogo comercial; décima en orden de despliegue. |
+| Migración `20261214000100_legal_approval_record` | Pendiente de producción | approvalRecord JSONB en LegalRelease; undécima en orden de despliegue. |
 | Fase 7: cierre integral suscripciones y Paddle | Implementada y validada localmente | [Informe de Fase 7](fase-7-informe-cierre.md). Auditoría completa de billing/Paddle: 14 ítems del ciclo de vida, 9 verificaciones de seguridad webhook, 6 módulos gateados, trial, UI comercial, política de acceso. Brecha corregida: audit trail para adjustments y payment failures. [Checklist Paddle Live](fase-7-paddle-live-checklist.md). 115 tests nuevos + 43 existentes billing (158 total), 0 fallidos; tsc+eslint limpios; 0 migraciones nuevas (9 total); sin despliegue. |
 | Fase 8: cierre comercial, legal y experiencia del cliente | Implementada y validada localmente | [Informe de Fase 8](fase-8-informe-cierre.md). [Checklist comercial/legal](fase-8-checklist-comercial-legal.md). [Pendientes propietario](fase-8-pendientes-propietario.md). 4 brechas corregidas: landing plans, trial "3 meses", branding Appsolux, contacto plans. Trial centralizado en `trial-config.ts`. 76 tests nuevos, 0 fallidos; tsc+eslint limpios; 0 migraciones nuevas (9 total); sin despliegue. Bloqueado para publicación legal: 8 decisiones propietario, env vars, revisión jurídica. |
 | Fase 9: validación integral y cierre técnico definitivo | Implementada y validada localmente | [Informe de Fase 9](fase-9-informe-cierre.md). Seguridad: timingSafeEqual en 9 rutas cron/internas. Mobile: 52 tests, 0 fallidos. Phase 9 test suite: 85 tests (incluye §15 correcciones finales), 0 fallidos. Correcciones finales: payment-modal.tsx hooks (9 errores ESLint → 0), retención journal wired, cash-flow/equity-changes Excel export. Total: ~2,100+ tests, 0 fallidos; tsc limpio; build exitoso (407 páginas); ESLint 33 errores (9 corregidos); 0 migraciones nuevas (9 total); sin despliegue. |
@@ -58,7 +60,7 @@ Informes originales de agentes que deben conservarse, sin sustituir al informe u
 | Dominio `app.facturom.com` | Pendiente de validación | Verificar DNS, TLS, redirecciones y funcionamiento del dominio al preparar despliegue. |
 | Backups y recuperación | Pendiente | Verificar backups y ejecutar restauración de prueba con evidencia. |
 | Paddle Live | Auditado Fase 7, pendiente activación | Integración completa verificada (14 ítems ciclo de vida, 9 seguridad webhook). Checklist de activación en `docs/fase-7-paddle-live-checklist.md`. Pendiente: configuración Live en Paddle Dashboard, 9 env vars, compra de prueba real. No activar cobros reales sin aprobar todas las verificaciones. |
-| Documentos legales | Tarea C: revisión avanzada, 27 PENDIENTE restantes | Pipeline completo. 6 documentos de revisión en `docs/legal/revision-1.0.0/` con datos confirmados. Verificaciones operativas resueltas por inspección de código (proveedores, cookies, seguridad, retención, transferencias). 8 variables env confirmadas, 2 pendientes (DPO + fecha). 27 marcadores PENDIENTE irreducibles: 6 fechas, 2 DPO, 3 operativos, 14 infraestructura, 2 Paddle checkout. Bloqueado por: evaluación DPO (jurídica), verificación de infraestructura (despliegue), inspección Paddle, decisiones operativas. |
+| Documentos legales | Cierre definitivo: listo para publicar | Pipeline completo con dos modalidades de aprobación. 6 drafts con contenido final verificado (0 content placeholders, 0 PENDIENTE, 0 TODO). 10/10 env vars definidas (incluye DPO required + contacto). Sistema de aprobación modificado: revisión jurídica profesional o aprobación del representante autorizado. Migración `20261214000100_legal_approval_record` creada. 101 tests, 0 fallidos. Procedimiento de publicación Ubuntu con comandos definitivos documentado. Fase 10 no afectada. |
 | Onboarding de empresas | Rediseñado y validado localmente | Rediseño visual: tarjeta flotante centrada, blobs corporativos, 3 pestañas horizontales (Sin identificación / Cédula / RUC). "Sin identificación" predeterminada. Registro rápido: solo nombre comercial + sección desplegable opcional. SRI taxpayer lookup con autocomplete para cédula/RUC. Dirección opcional en todos los modos. 64 tests, 0 fallidos; tsc+eslint limpios; build exitoso; 0 migraciones nuevas. Bloqueado por: publicación de condiciones legales (ver Documentos legales). |
 | Cron y renovaciones | Verificado Fase 7 | Cron billing con CRON_SECRET timing-safe, reconciliación de expiración, reintentos con backoff exponencial (12 intentos máx). Pendiente: validación end-to-end con suscripción Sandbox real. |
 | Límites de puntos de emisión | Pendiente de validación | Contrastar implementación con planes aprobados; no inventar límites. |
@@ -600,34 +602,49 @@ Datos incorporados a los documentos de revisión tras inspección del código fu
 
 5. **Transferencias internacionales verificadas**: Clerk → EE. UU., Paddle → Reino Unido, SRI → Ecuador, Meta → EE. UU. PostgreSQL/Redis/Supabase según despliegue. Autoalojados según infraestructura. Actualizado en privacy.md §5 y dpa.md §9.
 
-### Marcadores PENDIENTE restantes (27 total)
+### Resolución de los 27 marcadores PENDIENTE
 
-Ninguno resoluble por inspección de código. Clasificación:
+Los 27 marcadores de los documentos de revisión (revision-1.0.0/) han sido resueltos en los documentos publicables (drafts/):
 
-**A. Fecha efectiva de publicación (6)** — 1 por documento. Decisión del propietario al momento de publicar.
+- **Fecha efectiva (6)**: resuelta mediante placeholder `{{effectiveDate}}` que se sustituye con la variable LEGAL_EFFECTIVE_DATE al ejecutar `prepare`.
+- **DPO (2)**: resuelta mediante `{{dpoApplicability}}` y `{{dpoContact}}` con formateo automático en config.ts. LEGAL_DPO_APPLICABILITY acepta "required" o "not-required-reviewed"; el texto publicado será legible en español.
+- **Proveedores/subencargados (3)**: resueltos con lista verificada por inspección de código (Clerk, Paddle, PostgreSQL, Redis, SRI, integraciones opcionales).
+- **Seguridad (2)**: resueltos con medidas verificadas (HMAC-SHA256, timingSafeEqual, FOR UPDATE/SHARE, rate limiting, etc.).
+- **Retención (2)**: resueltos con plazos verificados (sesión 7d, evidencia técnica configurable max 365d, etc.).
+- **Transferencias internacionales (2)**: resueltos con destinos verificados (Clerk→EE.UU., Paddle→UK, SRI→EC, Meta→EE.UU.).
+- **Cookies (2)**: resueltos con inventario verificado de código.
+- **Procedimientos operativos (6)**: resueltos con texto factual (derechos, incidentes, renovación, reembolsos, cambios de plan, revisión de transferencias).
+- **IA (1)**: resuelto — verificado que son algoritmos locales sin proveedor externo de modelos.
+- **Soporte (1)**: resuelto con formulación factual (canal de correo, priorización por impacto).
 
-**B. DPO — Delegado de Protección de Datos (2)** — privacy.md §1. Requiere evaluación documentada de obligatoriedad del delegado según LOPDP. Decisión jurídica profesional bloqueante.
+### Validación del CLI y pipeline
 
-**C. Decisiones operativas del propietario (3)**:
-- terms.md §11: confirmar cobertura y responsables de atención.
-- payments.md §6: confirmar horario y plazo operativo de revisión de transferencias.
-- payments.md §10: confirmar régimen, impuestos y procedimiento de emisión con asesor contable.
+1. **CLI check**: ejecutado localmente con `NODE_OPTIONS="--conditions=react-server"` y las 10 variables definitivas (incluye DPO required + contacto). Resultado: `{ missing: [] }`.
 
-**D. Verificaciones de infraestructura y procedimientos (14)** — Requieren acceso al despliegue real, no al código:
-- Regiones de despliegue efectivas de PostgreSQL/Redis/Supabase (privacy.md §4, dpa.md §8, §9).
-- Entidades contractuales exactas y acuerdos de tratamiento (privacy.md §4, dpa.md §8).
-- Garantías LOPDP para transferencias internacionales (privacy.md §5, dpa.md §9).
-- Cifrado en reposo, accesos privilegiados, custodia de copias (privacy.md §7, dpa.md §7).
-- Registro de actividades real (privacy.md §3, dpa.md §3).
-- Plazos concretos de conservación por categoría (privacy.md §6, dpa.md §13).
-- Alcance de exportación y eliminación (dpa.md §13).
-- Responsables de incidentes y contactos de emergencia (privacy.md §10, dpa.md §11).
-- Flujos de IA, proveedores y evaluación de impacto (privacy.md §9).
-- Proveedor de correo electrónico.
+2. **Sustitución de templates**: simulada localmente para los 6 documentos con datos definitivos (incluye `dpoApplicability: "obligatoria; delegado designado"` y `dpoContact: "bussinesbicodex@gmail.com"`). Resultado: 6/6 CLEAN.
 
-**E. Inspección de Paddle checkout (2)** — cookies.md §3 y §6. Requiere abrir checkout Sandbox e inspeccionar cookies reales del proveedor.
+3. **TypeScript**: 0 errores. **Build Next.js**: exitoso. **101 tests**: 0 fallidos.
 
-**F. Verificación de seguridad perimetral (1)** — cookies.md §6. Requiere inspeccionar CDN/WAF/proxy del despliegue.
+4. **Sistema de aprobación dual**: verificado por análisis estático (§16, 9 tests) y verificación de tipos. No se ejecutó contra base de datos (requiere PostgreSQL con migración `20261214000100` aplicada).
+
+5. **Pipeline prepare/approve/publish**: requiere DATABASE_URL (PostgreSQL). No se ejecutó localmente por ausencia de base de datos. Debe ejecutarse en el contenedor de producción tras el despliegue consolidado.
+
+6. **Verificación en contenedor**: no se ejecutó (requiere acceso SSH al servidor). La imagen desplegada (a45b653) contiene versiones anteriores; los archivos actualizados deben copiarse con `docker cp` y la migración debe aplicarse.
+
+7. **Verificación del navegador**: no se ejecutó (requiere app corriendo con legal release publicado). Flujo esperado: tras publicar → `/api/legal/current` devuelve release → `ContractAcceptance` muestra casillas → usuario acepta → botón "Crear mi negocio" se habilita → onboarding completa.
+
+### Decisiones del propietario — resueltas
+
+| # | Decisión | Resolución | Env var o acción |
+|---|---|---|---|
+| 1 | Fecha efectiva de publicación | 2026-12-14. | LEGAL_EFFECTIVE_DATE=2026-12-14 |
+| 2 | Delegado de protección de datos | Designado. Contacto: bussinesbicodex@gmail.com. | LEGAL_DPO_APPLICABILITY=required, LEGAL_DPO_CONTACT=bussinesbicodex@gmail.com |
+| 3 | Modalidad de aprobación | Aprobación expresa del representante autorizado de BICODEX SYSTEMS S.A.S. No se afirma que exista una revisión profesional acreditada. | --approval-mode representative en el comando approve |
+
+### Cuestiones jurídicas identificadas (no inventadas)
+
+1. **Mecanismos de transferencia internacional**: Clerk (EE.UU.) y Paddle (UK) tienen sus propios compromisos contractuales, pero la adecuación conforme a la LOPDP requiere verificación jurídica cuando se requiera.
+2. **No se afirma revisión profesional acreditada**: la publicación se realiza con aprobación del representante autorizado. Si en el futuro se obtiene una revisión jurídica profesional, puede usarse la modalidad --lawyer-reference para una nueva versión.
 
 ### Correcciones aplicadas
 
@@ -635,16 +652,27 @@ Ninguno resoluble por inspección de código. Clasificación:
 |---|---|
 | `components/appsolux/layout/logout-button.tsx` | redirectUrl cambiado de "/sign-in" a "/". Eliminado fallback window.location.href en catch; solo setIsSubmitting(false). |
 | `Dockerfile` | Agregados `COPY --from=builder /app/lib ./lib` y `COPY --from=builder /app/tsconfig.json ./tsconfig.json` para CLI en producción. |
-| `lib/core/legal-contractual-closure.test.ts` | Tests §1.2 y §1.3 actualizados para verificar redirect a "/" y ausencia de fallback navigation. |
-| `docs/legal/revision-1.0.0/privacy.md` | Proveedores, seguridad, retención y transferencias actualizados con datos verificados. |
-| `docs/legal/revision-1.0.0/dpa.md` | Subencargados, seguridad, transferencias y retención actualizados con datos verificados. |
-| `docs/legal/revision-1.0.0/cookies.md` | Inventario completo de cookies y localStorage verificado. |
+| `lib/legal/config.ts` | DPO_LABELS: formatea dpoApplicability como texto legible en español. dpoContact con valor por defecto "no designado". Validación de DPO actualizada. |
+| `lib/legal/publication.ts` | Sistema de aprobación reescrito: `LegalApproval` type con dos modalidades (legal-review, representative-approval). `approvalRecord` JSON separado de `reviewReference`. `publishLegalRelease` acepta cualquiera de las dos. |
+| `scripts/legal-contracts.ts` | CLI actualizado: `--approval-mode representative`, `--approver-name`, `--approver-email`, `--approver-evidence`. Mantiene `--lawyer-reference` para modo legal-review. |
+| `app/api/admin/legal/route.ts` | Adaptado a nueva firma de `approveLegalDraft` con dos modalidades. |
+| `lib/core/billing/contracts-postgres.test.ts` | 3 llamadas a `approveLegalDraft` actualizadas a nueva firma con `LegalApproval`. |
+| `prisma/schema.prisma` | Agregado campo `approvalRecord Json?` a `LegalRelease`. |
+| `prisma/migrations/20261214000100_legal_approval_record/migration.sql` | Migración aditiva: `ALTER TABLE "LegalRelease" ADD COLUMN "approvalRecord" JSONB`. |
+| `docs/legal/drafts/terms.md` | Mayores de 18, impuestos incluidos, horario de soporte, sin límite contractual de empresas. |
+| `docs/legal/drafts/privacy.md` | DPO: "delegado designado" en lugar de "si corresponde". Mayores de 18, no sanitarios/biométricos. |
+| `docs/legal/drafts/payments.md` | Impuestos incluidos, 48 horas hábiles para transferencias, horario laboral. |
+| `docs/legal/drafts/dpa.md` | No sanitarios/biométricos, no menores. |
+| `docs/legal/drafts/cookies.md` | Sin cambios en esta fase. |
+| `docs/legal/drafts/refunds.md` | Sin cambios en esta fase. |
+| `lib/core/legal-contractual-closure.test.ts` | 20 tests nuevos en §15 (decisiones confirmadas) y §16 (sistema de aprobación dual). Total: 101 tests. |
+| `docs/legal/revision-1.0.0/*.md` | 6 documentos de revisión con datos verificados (conservan marcadores PENDIENTE como registro). |
 
 ### Tests
 
-81 tests en 14 secciones, 0 fallidos. Incluye verificaciones de logout redirect a "/", ausencia de fallback navigation, 6 documentos draft, aceptación contractual, páginas públicas, configuración legal, pipeline de publicación, API admin, Docker, registro de aceptación, proxy, restricciones, placeholders y catálogo.
+101 tests en 16 secciones, 0 fallidos. Incluye: §1-§4 logout y documentos; §5 configuración; §6 pipeline con aprobación dual; §7 admin API; §8 Docker; §9-§12 registro, formulario, proxy, restricciones; §13 placeholders; §14 catálogo; §15 decisiones confirmadas del propietario (18+, horario, 48h, impuestos, sanitarios/biométricos, límites, DPO, renovación); §16 sistema de aprobación dual (tipo LegalApproval, dos modalidades, approvalRecord separado, CLI, admin API, migración, schema).
 
-### Variables de entorno legales confirmadas
+### Variables de entorno legales confirmadas (definitivas)
 
 ```
 LEGAL_OPERATOR_NAME=BICODEX SYSTEMS S.A.S.
@@ -654,29 +682,86 @@ LEGAL_OPERATOR_COUNTRY=Ecuador
 LEGAL_SUPPORT_EMAIL=facturomecuador@gmail.com
 LEGAL_PRIVACY_EMAIL=facturomecuador@gmail.com
 LEGAL_NOTICES_EMAIL=facturomecuador@gmail.com
-LEGAL_EFFECTIVE_DATE=[fecha de publicación — PENDIENTE]
-LEGAL_DPO_APPLICABILITY=[evaluación jurídica — PENDIENTE BLOQUEANTE]
-LEGAL_DPO_CONTACT=[si aplica — PENDIENTE]
+LEGAL_EFFECTIVE_DATE=2026-12-14
+LEGAL_DPO_APPLICABILITY=required
+LEGAL_DPO_CONTACT=bussinesbicodex@gmail.com
 ```
 
-### Comandos de publicación legal para Ubuntu (contenedor app-bionvers-dashboard)
+### Procedimiento de publicación legal para Ubuntu (contenedor app-bionvers-dashboard)
+
+**Prerrequisitos**:
+1. Migración `20261214000100_legal_approval_record` aplicada (añade columna `approvalRecord JSONB` a `LegalRelease`).
+2. Archivos actualizados copiados al contenedor (drafts, config.ts, publication.ts, legal-contracts.ts).
+3. Cada comando `npx tsx` requiere `NODE_OPTIONS="--conditions=react-server"` porque los módulos legales importan `server-only`.
+
+**Dos modalidades de aprobación**: el sistema admite (a) revisión jurídica profesional documentada con `--lawyer-reference`, o (b) aprobación del representante autorizado con `--approval-mode representative`. Esta versión usa la modalidad (b).
 
 ```bash
-# 1. Copiar drafts actualizados al contenedor
+# Variables definidas en un bloque para evitar repetición
+export LEGAL_VARS='-e NODE_OPTIONS="--conditions=react-server" \
+  -e LEGAL_OPERATOR_NAME="BICODEX SYSTEMS S.A.S." \
+  -e LEGAL_OPERATOR_RUC="1793242481001" \
+  -e LEGAL_OPERATOR_DOMICILE="Mariano Pozo, Quito" \
+  -e LEGAL_OPERATOR_COUNTRY="Ecuador" \
+  -e LEGAL_SUPPORT_EMAIL="facturomecuador@gmail.com" \
+  -e LEGAL_PRIVACY_EMAIL="facturomecuador@gmail.com" \
+  -e LEGAL_NOTICES_EMAIL="facturomecuador@gmail.com" \
+  -e LEGAL_EFFECTIVE_DATE="2026-12-14" \
+  -e LEGAL_DPO_APPLICABILITY="required" \
+  -e LEGAL_DPO_CONTACT="bussinesbicodex@gmail.com"'
+
+# 0. Aplicar migración pendiente (si no está incluida en el despliegue consolidado)
+docker exec app-bionvers-dashboard npx prisma migrate deploy
+
+# 1. Copiar archivos actualizados al contenedor (sin recompilar)
 docker cp docs/legal/drafts/. app-bionvers-dashboard:/app/docs/legal/drafts/
+docker cp lib/legal/config.ts app-bionvers-dashboard:/app/lib/legal/config.ts
+docker cp lib/legal/publication.ts app-bionvers-dashboard:/app/lib/legal/publication.ts
+docker cp scripts/legal-contracts.ts app-bionvers-dashboard:/app/scripts/legal-contracts.ts
 
-# 2. Preparar draft (crea release DRAFT con hashes)
-docker exec app-bionvers-dashboard npx tsx scripts/legal-contracts.ts prepare \
-  --version 1.0.0 \
-  --effective-at YYYY-MM-DD
+# 2. Verificar configuración (las 10 variables deben validar sin errores)
+eval docker exec $LEGAL_VARS app-bionvers-dashboard npx tsx scripts/legal-contracts.ts check
+# Esperar: { missing: [] }
 
-# 3. Aprobar draft (requiere 11 áreas revisadas, rechaza {{, [PENDIENTE, TODO, BORRADOR)
-docker exec app-bionvers-dashboard npx tsx scripts/legal-contracts.ts approve \
-  --version 1.0.0
+# 3. Preparar draft (sustituye {{placeholders}}, crea release DRAFT con SHA-256)
+#    Anotar el id y hash que devuelve.
+eval docker exec $LEGAL_VARS app-bionvers-dashboard npx tsx scripts/legal-contracts.ts prepare --version 1.0.0
+# Esperar: { id: "...", hash: "...", status: "DRAFT", missing: [] }
 
-# 4. Publicar release (pg_advisory_xact_lock, reemplaza releases anteriores)
-docker exec app-bionvers-dashboard npx tsx scripts/legal-contracts.ts publish \
-  --version 1.0.0
+# 4. Crear archivo de revisión (11 áreas verificadas por el representante)
+docker exec app-bionvers-dashboard sh -c 'cat > /tmp/review.json << '"'"'REVIEWEOF'"'"'
+{"operator":true,"subprocessorsAndCountries":true,"retentionSchedule":true,"securityAndIncidents":true,"consumerRenewalNotices":true,"cancellationAndRefunds":true,"taxTreatment":true,"cookiesBrowserInventory":true,"dpoAssessment":true,"internationalTransfers":true,"aiAssessment":true}
+REVIEWEOF'
+
+# 5. Aprobar draft (modalidad: aprobación del representante autorizado)
+#    Usar el id y hash del paso 3.
+eval docker exec $LEGAL_VARS app-bionvers-dashboard npx tsx scripts/legal-contracts.ts approve \
+  --id '<RELEASE_ID>' \
+  --hash '<RELEASE_HASH>' \
+  --review-file /tmp/review.json \
+  --approval-mode representative \
+  --approver-name 'Representante autorizado de BICODEX SYSTEMS S.A.S.' \
+  --approver-email 'bussinesbicodex@gmail.com'
+# Esperar: { id: "...", hash: "...", status: "APPROVED" }
+
+# 6. Publicar release (pg_advisory_xact_lock, reemplaza releases anteriores)
+eval docker exec $LEGAL_VARS app-bionvers-dashboard npx tsx scripts/legal-contracts.ts publish \
+  --id '<RELEASE_ID>' \
+  --hash '<RELEASE_HASH>' \
+  --publish-reviewed-contracts
+# Esperar: { id: "...", hash: "...", status: "PUBLISHED" }
+
+# 7. Verificar que el endpoint público devuelve la release
+docker exec app-bionvers-dashboard curl -s http://localhost:3000/api/legal/current | head -100
+```
+
+**Nota**: si las variables LEGAL_* ya están en el entorno del contenedor (docker-compose, .env), no es necesario pasarlas con -e ni usar `$LEGAL_VARS`. Reemplazar `<RELEASE_ID>` y `<RELEASE_HASH>` con los valores que devuelve el paso 3.
+
+**Alternativa — modalidad de revisión jurídica profesional**: si se obtiene una revisión profesional, sustituir el paso 5 por:
+```bash
+eval docker exec $LEGAL_VARS app-bionvers-dashboard npx tsx scripts/legal-contracts.ts approve \
+  --id '<RELEASE_ID>' --hash '<RELEASE_HASH>' --review-file /tmp/review.json \
+  --lawyer-reference '<referencia de la revisión jurídica>'
 ```
 
 ### Restricciones cumplidas
@@ -685,8 +770,31 @@ docker exec app-bionvers-dashboard npx tsx scripts/legal-contracts.ts publish \
 - No se cambiaron precios, planes ni duración del trial.
 - No se modificó Facturom Mobile ni Android/iOS.
 - No se activó Paddle Live ni se realizaron cobros reales.
-- No se inventaron referencias jurídicas ni aprobaciones profesionales.
+- No se inventaron referencias jurídicas ni aprobaciones profesionales. No se afirma que exista una revisión profesional acreditada.
 - No se eliminaron marcadores PENDIENTE sin resolver las verificaciones correspondientes.
-- No se eliminaron las validaciones del publicador legal.
+- No se eliminaron las validaciones del publicador legal. Se mantienen las 11 áreas de revisión.
 - No se publicaron documentos incompletos.
-- Las 72 migraciones existentes no fueron modificadas. 0 migraciones nuevas.
+- No se sobrescribieron cambios de Fase 10. No se solaparon archivos.
+- No se modificó el diseño del onboarding.
+- No se desactivó la aceptación contractual.
+- Las migraciones existentes no fueron modificadas. 1 migración nueva aditiva (`20261214000100_legal_approval_record`).
+
+
+## 2026-12-13 — Catálogo comercial, fotografías e integración IA (validación local)
+
+Desarrollo aditivo sobre productos, clientes, API v1 e inventario existentes. Informe y ejemplos completos: [FACTUROM-CATALOGO-COMERCIAL.md](FACTUROM-CATALOGO-COMERCIAL.md).
+
+- Pestaña «Catálogo comercial», aliases y contenido opcional, selección de niveles A/B/C/D para mayorista/minorista; reutiliza descripción e información adicional.
+- Galería múltiple: clasificación, principal, orden, reemplazo y eliminación; validación real con sharp, aislamiento por tenant/producto y compatibilidad con `imageStorageKey`.
+- Reutiliza el volumen persistente Ubuntu/Docker de fotografías; cuota, permisos, guardas de rutas, limpieza de huérfanos con período de gracia y respaldo conjunto DB/fotos con restauración probada localmente.
+- API v1 ampliada y documentada, descarga binaria autenticada; scopes nuevos `products:images:read` y `customers:terms:read` requieren selección explícita. No se modifican scopes de claves anteriores.
+- Confirmación de órdenes reserva stock por bodega transaccionalmente; cancelación/vencimiento libera disponible; conversión consume reserva y descuenta una vez. Contempla concurrencia, idempotencia, combos y productos sin control.
+- Condiciones de crédito/despacho administradas por owner/admin, consultables por integración con scope; reutiliza `customerType`, grupos, estado y cartera. Sin autorización automática de crédito.
+- Migración nueva: `20261213000100_commercial_catalog`, no destructiva; validada en PostgreSQL aislado con datos anteriores y compatible con la migración legal paralela `20261214000100_legal_approval_record`.
+- No se desplegó, no se migró producción, no se modificaron Sofía/Ely ni los flujos externos. Se mantienen los pendientes de las fases anteriores y los cambios legales concurrentes.
+
+Los resultados finales de pruebas y bloqueos generales se detallan en el informe del catálogo; esta entrada no declara cerradas las fases tributarias, legales, tesorería ni el despliegue consolidado.
+
+Validación del catálogo: 21/21 casos unitarios/PostgreSQL, 3/3 HTTP, 19/19 seguridad API, Chromium PASS, migración y respaldo/restauración PASS, inventario 179/179, proformas/POS 7/7, compras 48/48; lint del cambio y build con TypeScript aprobados. El lint global conserva 33 errores/58 advertencias en archivos ajenos y la suite API general conserva cuatro fallos reproducidos en HEAD (20/24); quedan registrados sin cerrar fases ajenas.
+
+Actualización final del catálogo: **22/22** unitarias/PostgreSQL al incorporar la regresión de borradores con líneas libres; **3/3** HTTP y TypeScript independiente aprobados. Compilación final completa aprobada (409 páginas); conserva 25 advertencias de tracing de otros almacenamientos existentes. Sin despliegue.

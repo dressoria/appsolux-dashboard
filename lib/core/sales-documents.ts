@@ -1,4 +1,5 @@
 import "@/lib/security/server-only";
+import { lockInventory, reserveOrder, inventoryDemand } from "./inventory-reservations";
 import { getPrismaClient } from "@/lib/db/prisma";
 import { Prisma, type CreditNoteType, type ProductTaxCategory } from "@prisma/client";
 export class SalesDocumentError extends Error {
@@ -189,7 +190,9 @@ export async function createSalesDebitNote(tenantId: string, userId: string, bod
 export async function createSalesOrder(tenantId: string, userId: string, body: DocumentInput) {
   const prisma = getPrismaClient();
 
-  const lastOrder = await prisma.salesOrder.findFirst({
+  return prisma.$transaction(async tx => {
+  await lockInventory(tx, tenantId);
+  const lastOrder = await tx.salesOrder.findFirst({
     where: { tenantId: tenantId },
     orderBy: { number: "desc" },
     select: { number: true },
@@ -213,14 +216,20 @@ export async function createSalesOrder(tenantId: string, userId: string, body: D
 
   let customerSnapshot = null;
   if (body.customerId) {
-    const c = await prisma.lightweightCustomer.findFirst({
+    const c = await tx.lightweightCustomer.findFirst({
       where: { id: body.customerId, tenantId: tenantId },
       select: { name: true, identification: true, email: true, phone: true, address: true },
     });
     if (c) customerSnapshot = c;
   }
 
-  const order = await prisma.salesOrder.create({
+  if (!items.length) throw new SalesDocumentError("Agrega productos al pedido.");
+  if (items.some(item => !Number.isFinite(item.quantity) || item.quantity <= 0 || [item.unitPrice, item.discount, item.taxRate, item.subtotal, item.tax, item.total].some(value => !Number.isFinite(value) || value < 0))) throw new SalesDocumentError("Cantidades e importes de pedido inválidos.");
+  // Preserve existing free-text draft lines; confirmation requires a real product.
+  await inventoryDemand(tx, tenantId, items.filter(item => item.productId));
+  if (body.customerId && !customerSnapshot) throw new SalesDocumentError("Cliente no disponible.");
+  if (body.warehouseId && !await tx.inventoryWarehouse.findFirst({ where: { id: body.warehouseId, tenantId, active: true } })) throw new SalesDocumentError("Bodega no disponible.");
+  const order = await tx.salesOrder.create({
     data: {
       tenantId: tenantId,
       number: nextNumber,
@@ -241,17 +250,22 @@ export async function createSalesOrder(tenantId: string, userId: string, body: D
     },
   });
 
+  if (order.status === "CONFIRMED") await reserveOrder(tx, tenantId, order.id);
   return { ok: true, id: order.id, number: nextNumber };
+  });
 }
 
 export async function transitionSalesOrder(tenantId: string, orderId: string, action: "confirm" | "cancel") {
-  const db = getPrismaClient();
-  const order = await db.salesOrder.findFirst({ where: { id: orderId, tenantId } });
-  if (!order) throw new SalesDocumentError("Orden no encontrada", 404);
-  if (action === "confirm" && order.status !== "DRAFT") throw new SalesDocumentError("Solo órdenes en borrador pueden confirmarse", 409);
-  if (action === "cancel" && order.status === "CONVERTED") throw new SalesDocumentError("Orden ya convertida, no se puede cancelar", 409);
-  const status = action === "confirm" ? "CONFIRMED" : "CANCELLED";
-  const changed = await db.salesOrder.updateMany({ where: { id: orderId, tenantId, status: order.status }, data: { status } });
-  if (changed.count !== 1) throw new SalesDocumentError("La orden cambió concurrentemente. Actualiza su estado.", 409);
-  return { ok: true, status };
+  return getPrismaClient().$transaction(async tx => {
+    await lockInventory(tx, tenantId);
+    const order = await tx.salesOrder.findFirst({ where: { id: orderId, tenantId } });
+    if (!order) throw new SalesDocumentError("Orden no encontrada", 404);
+    if (action === "confirm" && order.status !== "DRAFT") throw new SalesDocumentError("Solo órdenes en borrador pueden confirmarse", 409);
+    if (action === "cancel" && order.status === "CONVERTED") throw new SalesDocumentError("Orden ya convertida, no se puede cancelar", 409);
+    if (action === "confirm") await reserveOrder(tx, tenantId, orderId);
+    else await tx.inventoryReservation.deleteMany({ where: { tenantId, orderId } });
+    const status = action === "confirm" ? "CONFIRMED" : "CANCELLED";
+    await tx.salesOrder.update({ where: { id: orderId }, data: { status } });
+    return { ok: true, status };
+  });
 }

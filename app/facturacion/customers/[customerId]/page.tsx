@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { CustomerTermsEditor } from "@/components/appsolux/customers/customer-terms-editor";
 import { CustomerEditor } from "@/components/appsolux/customers/customer-editor";
 import { DashboardShell } from "@/components/appsolux/layout/dashboard-shell";
 import { requireDashboardSession } from "@/lib/core/require-dashboard-session";
@@ -9,7 +10,7 @@ export default async function CustomerPage({
 }: {
   params: Promise<{ customerId: string }>;
 }) {
-  const { tenant } = await requireDashboardSession();
+  const { user, tenant } = await requireDashboardSession();
   const { customerId } = await params;
   const prisma = getPrismaClient();
 
@@ -39,6 +40,8 @@ export default async function CustomerPage({
   const serialized = {
     ...customer,
     balance: customer.balance.toString(),
+    creditLimit: customer.creditLimit?.toString() ?? null,
+    creditTermsDays: customer.creditTermsDays == null ? null : String(customer.creditTermsDays),
     createdAt: customer.createdAt.toISOString(),
     updatedAt: customer.updatedAt.toISOString(),
     taxDataQueriedAt: customer.taxDataQueriedAt?.toISOString() ?? null,
@@ -56,6 +59,7 @@ export default async function CustomerPage({
         existingGroups={distinctValues.groups}
         existingZones={distinctValues.zones}
       />
+      {(user.role === "owner" || user.role === "admin") && <CustomerTermsEditor customerId={customer.id} initial={{ customerType: customer.customerType, dispatchWithoutAdvance: customer.dispatchWithoutAdvance, prepaymentRequired: customer.prepaymentRequired, creditTermsDays: customer.creditTermsDays, creditLimit: customer.creditLimit?.toString() ?? null, commercialBlocked: customer.commercialBlocked }} />}
     </DashboardShell>
   );
 }

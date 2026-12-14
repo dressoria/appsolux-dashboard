@@ -26,6 +26,8 @@ export async function getProducts(tenantId: string, filters?: ProductFilters) {
   if (filters?.q) {
     where.OR = [
       { name: { contains: filters.q, mode: "insensitive" } },
+      { commercialName: { contains: filters.q, mode: "insensitive" } },
+      { searchAliases: { has: filters.q.toLowerCase() } },
       { primaryCode: { contains: filters.q, mode: "insensitive" } },
       { auxiliaryCode: { contains: filters.q, mode: "insensitive" } },
       { barcode: { contains: filters.q, mode: "insensitive" } },
