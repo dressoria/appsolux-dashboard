@@ -694,6 +694,7 @@ model User {
   reviewedBankTransfers                BankTransferRequest[]        @relation("ReviewedBankTransfers")
   paddleCheckoutIntents                PaddleCheckoutIntent[]       @relation("PaddleCheckoutIntents")
   legalAcceptances                     LegalAcceptance[]
+  supportSessions AdminSupportSession[] @relation("SupportAdministrator")
 }
 
 model Tenant {
@@ -799,6 +800,8 @@ model Tenant {
   salesSriSyncDocumentResults    SalesSriSyncDocument[]
   bankTransferRequests          BankTransferRequest[]
   paddleCheckoutIntents         PaddleCheckoutIntent[]
+  adminSupportSessions          AdminSupportSession[]
+  adminSupportAuditEntries      AdminSupportAuditEntry[]
 }
 
 model Plan {
@@ -838,6 +841,7 @@ model TenantSubscription {
   providerPriceId          String?
   providerLastEventAt      DateTime?
   providerMetadata         Json?
+  legacyCapacity           Json?
   createdAt                DateTime                 @default(now())
   updatedAt                DateTime                 @updatedAt
 
@@ -4312,4 +4316,58 @@ model InventoryReservation {
 
   @@unique([orderId, warehouseId, productId])
   @@index([tenantId, warehouseId, productId, expiresAt])
+}
+
+// ─── Phase 12.1: Admin Support Access ──────────────────────────────
+
+enum AdminSupportSessionStatus {
+  ACTIVE
+  EXPIRED
+  REVOKED
+}
+
+model AdminSupportSession {
+  id               String                     @id @default(cuid())
+  adminUserId      String
+  adminEmail       String
+  tenantId         String
+  reason           String
+  authorizationRef String?
+  scope            String[]
+  status           AdminSupportSessionStatus  @default(ACTIVE)
+  expiresAt        DateTime
+  startedAt        DateTime                   @default(now())
+  endedAt          DateTime?
+  revokedBy        String?
+  createdAt        DateTime                   @default(now())
+  updatedAt        DateTime                   @updatedAt
+
+  adminUser User @relation("SupportAdministrator", fields: [adminUserId], references: [id], onDelete: Restrict)
+  tenant       Tenant                   @relation(fields: [tenantId], references: [id])
+  auditEntries AdminSupportAuditEntry[]
+
+  @@unique([id, tenantId])
+  @@index([adminUserId])
+  @@index([tenantId])
+  @@index([status, expiresAt])
+}
+
+model AdminSupportAuditEntry {
+  id          String   @id @default(cuid())
+  sessionId   String
+  adminEmail  String
+  tenantId    String
+  operation   String
+  entityType  String?
+  entityId    String?
+  details     Json?
+  result      String
+  createdAt   DateTime @default(now())
+
+  session AdminSupportSession @relation(fields: [sessionId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  tenant  Tenant              @relation(fields: [tenantId], references: [id])
+
+  @@index([sessionId])
+  @@index([tenantId])
+  @@index([adminEmail])
 }

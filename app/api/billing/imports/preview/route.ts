@@ -1,3 +1,7 @@
+import { parseImportMode } from "@/lib/core/import-export-contracts";
+import { requireTenantOperationalAccess } from "@/lib/core/tenant-operational-access";
+import { boundedJson } from "@/lib/core/tabular-file";
+import { hasPermission } from "@/lib/auth/permissions";
 import { NextResponse } from "next/server";
 
 import { getCurrentUser } from "@/lib/auth/current-user";
@@ -17,6 +21,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: false, error: { code: "UNAUTHORIZED", message: "Sesion requerida." } }, { status: 401 });
     }
 
+    if (!hasPermission(user, "erp:manage")) return NextResponse.json({ message: "Permiso insuficiente." }, { status: 403 });
     const tenant = await getCurrentTenant(user);
     const tenantMode = await getTenantModeState(tenant);
     if (!tenantMode.canUseAdvancedErp) {
@@ -32,7 +37,9 @@ export async function POST(request: Request) {
       );
     }
 
-    const body = (await request.json()) as Record<string, unknown>;
+    await requireTenantOperationalAccess(tenant.id);
+    const body = await boundedJson(request);
+    const importMode = parseImportMode(body.importMode ?? (body.updateExisting === true ? "upsert" : "create_skip_existing"));
     const type = getStringField(body, "type") === "customers" ? "customers" : "products";
     const csvText = getStringField(body, "csvText");
     if (!csvText.trim()) {
@@ -45,15 +52,15 @@ export async function POST(request: Request) {
       );
     }
 
-    const preview = await buildBillingImportPreview(tenant.id, type, csvText);
+    const preview = await buildBillingImportPreview(tenant.id, type, csvText, importMode);
     return NextResponse.json({ success: true, data: { preview } });
-  } catch (error) {
+  } catch {
     return NextResponse.json(
       {
         success: false,
         error: {
           code: "BILLING_IMPORT_PREVIEW_ERROR",
-          message: error instanceof Error ? error.message : "No se pudo generar la previsualización.",
+          message: "No se pudo generar la previsualización. Revisa el archivo y la conexión de ERPNext.",
         },
       },
       { status: 500 }

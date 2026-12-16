@@ -1,3 +1,4 @@
+import { withSupportAudit } from "@/lib/core/support-route-audit";
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { getCurrentTenant } from "@/lib/tenant/current-tenant";
@@ -5,7 +6,7 @@ import { previewBulkPriceUpdate, confirmBulkPriceUpdate, validatePriceChannel } 
 import { ProductInputError, productNumber } from "@/lib/core/inventory-product-input";
 import { productErrorResponse } from "@/lib/core/inventory-product-errors";
 
-export async function POST(req: NextRequest) {
+async function POSTHandler(req: NextRequest) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ code: "AUTH_REQUIRED", message: "Sesión requerida." }, { status: 401 });
   const tenant = await getCurrentTenant(user);
@@ -29,3 +30,5 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(result.body, { status: result.status });
   }
 }
+
+export const POST = withSupportAudit(POSTHandler);

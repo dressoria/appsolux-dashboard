@@ -3,7 +3,14 @@
 import { useState } from "react";
 import { useClerk } from "@clerk/nextjs";
 
-export function LogoutButton({ inverted = false }: { inverted?: boolean }) {
+export function LogoutButton({ inverted = false, clerkActive = true }: { inverted?: boolean; clerkActive?: boolean }) {
+  return clerkActive ? <ClerkLogoutButton inverted={inverted} /> : <SessionLogoutButton inverted={inverted} />;
+}
+function SessionLogoutButton({ inverted }: { inverted: boolean }) {
+  const [busy, setBusy] = useState(false);
+  return <button type="button" disabled={busy} className={inverted ? "text-white" : "rounded-full border px-3 py-1 text-xs"} onClick={async () => { setBusy(true); try { const response = await fetch("/api/auth/logout", { method: "POST" }); if (!response.ok) throw new Error("No se pudo cerrar la sesión."); window.location.assign("/"); } catch { setBusy(false); } }}>{busy ? "Saliendo..." : "Cerrar sesión"}</button>;
+}
+function ClerkLogoutButton({ inverted }: { inverted: boolean }) {
   const { signOut } = useClerk();
   const [isSubmitting, setIsSubmitting] = useState(false);
 

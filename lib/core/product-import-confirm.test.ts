@@ -11,8 +11,9 @@ let validateApi: typeof import("../../app/api/inventory/products/import/validate
 let confirmApi: typeof import("../../app/api/inventory/products/import/confirm/route");
 let templateApi: typeof import("../../app/api/inventory/products/import/template/route");
 test.before(async () => {
+  mock.module("next/headers", { namedExports: { cookies: async () => ({ get: () => undefined }) } });
   mock.module(resolve("lib/core/tenant-operational-access.ts"), { namedExports: { requireTenantOperationalAccess: async () => undefined } });
-  mock.module(resolve("lib/auth/current-user.ts"), { namedExports: { getCurrentUser: async () => ({ id: "user-a", tenant: { id: "tenant-a" } }) } });
+  mock.module(resolve("lib/auth/current-user.ts"), { namedExports: { getCurrentUser: async () => ({ id: "user-a", role: "owner", tenant: { id: "tenant-a" } }) } });
   mock.module(resolve("lib/tenant/current-tenant.ts"), { namedExports: { getCurrentTenant: async () => ({ id: "tenant-a" }) } });
   domain = await import("./product-import");
   previewApi = await import("../../app/api/inventory/products/import/preview/route");
@@ -30,7 +31,7 @@ function setup(t: TestContext) {
 function row(overrides: Partial<ProductImportRow>) {
   return { ...Object.fromEntries(domain.productImportColumns.map((field) => [field, ""])), nombre: "Importado", ...overrides } as ProductImportRow;
 }
-const request = (rows: unknown) => new NextRequest("http://localhost/api/inventory/products/import/confirm", { method: "POST", body: JSON.stringify({ rows, tenantId: "tenant-b" }), headers: { "content-type": "application/json" } });
+const request = (rows: unknown) => new NextRequest("http://localhost/api/inventory/products/import/confirm", { method: "POST", body: JSON.stringify({ rows, applyInitialStock: true, tenantId: "tenant-b" }), headers: { "content-type": "application/json" } });
 test("v2 API preview -> validate -> confirm persists PRODUCT stock and virtual SERVICE/COMBO rules", async (t) => {
   const store = setup(t);
   const file = new FormData(); file.append("file", new File(["tipo,nombre,codigo,unidad,bodega,stock_inicial,controlar_inventario\nPRODUCTO,Producto,0001,UNIT,MAIN,5,\nSERVICIO,Servicio,0002,,,0,true\nCOMBO,Combo,0003,,,0,true"], "products.csv"));

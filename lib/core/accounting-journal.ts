@@ -34,6 +34,20 @@ function validateLines(lines: JournalLineInput[]) {
     const debit = new Decimal(line.debit || "0");
     const credit = new Decimal(line.credit || "0");
 
+    if (!debit.isFinite() || !credit.isFinite()) {
+      throw new Error("Los importes contables deben ser números finitos.");
+    }
+
+    if (debit.decimalPlaces() > 2 || credit.decimalPlaces() > 2) {
+      throw new Error("Los importes contables admiten máximo dos decimales.");
+    }
+
+    const maximum = new Decimal("999999999999.99");
+
+    if (debit.greaterThan(maximum) || credit.greaterThan(maximum)) {
+      throw new Error("El importe supera la capacidad contable permitida.");
+    }
+
     if (debit.isNegative() || credit.isNegative()) {
       throw new Error("Los valores de débito y crédito no pueden ser negativos");
     }
@@ -48,6 +62,13 @@ function validateLines(lines: JournalLineInput[]) {
     totalCredit = totalCredit.plus(credit);
   }
 
+  const maximum = new Decimal("999999999999.99");
+
+  if (totalDebit.greaterThan(maximum) ||
+      totalCredit.greaterThan(maximum)) {
+    throw new Error("El total del asiento supera el máximo permitido.");
+  }
+
   if (!totalDebit.equals(totalCredit)) {
     throw new Error(
       `El asiento no cuadra: débito=${totalDebit.toFixed(2)}, crédito=${totalCredit.toFixed(2)}`,
@@ -55,25 +76,6 @@ function validateLines(lines: JournalLineInput[]) {
   }
 
   return { totalDebit, totalCredit };
-}
-
-async function generateNextNumber(tenantId: string): Promise<string> {
-  const prisma = getPrismaClient();
-
-  const last = await prisma.accountingJournalEntry.findFirst({
-    where: { tenantId, number: { gte: "ASICOM-", lt: "ASICON" } },
-    orderBy: { number: "desc" },
-    select: { number: true },
-  });
-
-  let seq = 1;
-  if (last) {
-    const parts = last.number.split("-");
-    const num = parseInt(parts[parts.length - 1], 10);
-    if (!isNaN(num)) seq = num + 1;
-  }
-
-  return `ASICOM-${String(seq).padStart(9, "0")}`;
 }
 
 export async function createJournalEntry(
@@ -87,6 +89,31 @@ export async function createJournalEntry(
   return prisma.$transaction(async (tx) => {
     // Different sales can be cancelled concurrently in the same tenant.
     await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${tenantId}), hashtext('accounting-journal-number'))::text`;
+    if ((data.sourceType ?? "MANUAL") === "MANUAL") {
+      const accountIds = [...new Set(data.lines.map(line => line.accountId))];
+      const validAccounts = await tx.accountingAccount.count({
+        where: {
+          id: { in: accountIds },
+          tenantId,
+          active: true,
+          allowsPosting: true,
+          isGroup: false,
+          plan: { status: "ACTIVE", tenantId },
+        },
+      });
+      if (validAccounts !== accountIds.length) {
+        throw new Error("Existen cuentas inválidas o que no pertenecen a la empresa.");
+      }
+      const closedPeriod = await tx.accountingPeriod.findFirst({
+        where: {
+          tenantId,
+          year: data.date.getUTCFullYear(),
+          month: { in: [0, data.date.getUTCMonth() + 1] },
+          status: { in: ["CLOSED", "LOCKED"] },
+        },
+      });
+      if (closedPeriod) throw new Error("El período contable está cerrado.");
+    }
     const number = await (async () => {
       const last = await tx.accountingJournalEntry.findFirst({
         where: { tenantId, number: { gte: "ASICOM-", lt: "ASICON" } },
@@ -144,27 +171,229 @@ export async function createJournalEntry(
   });
 }
 
+
+async function validateManualDraft(
+  tx: Prisma.TransactionClient,
+  tenantId: string,
+  date: Date,
+  lines: JournalLineInput[],
+) {
+  if (!Number.isFinite(date.getTime())) {
+    throw new Error("Fecha contable inválida.");
+  }
+
+  const totals = validateLines(lines);
+  const accountIds = [...new Set(lines.map(line => line.accountId))];
+
+  const validAccounts = await tx.accountingAccount.count({
+    where: {
+      id: { in: accountIds },
+      tenantId,
+      active: true,
+      allowsPosting: true,
+      isGroup: false,
+      plan: { status: "ACTIVE", tenantId },
+    },
+  });
+
+  if (validAccounts !== accountIds.length) {
+    throw new Error("El asiento contiene cuentas no disponibles.");
+  }
+
+  const period = await tx.accountingPeriod.findFirst({
+    where: {
+      tenantId,
+      year: date.getUTCFullYear(),
+      month: { in: [0, date.getUTCMonth() + 1] },
+      status: { in: ["CLOSED", "LOCKED"] },
+    },
+  });
+
+  if (period) {
+    throw new Error("El período contable está cerrado.");
+  }
+
+  return totals;
+}
+
+export async function updateJournalDraft(
+  tenantId: string,
+  entryId: string,
+  data: {
+    date: Date;
+    description: string;
+    expectedUpdatedAt: string;
+    lines: (JournalLineInput & { id?: string })[];
+  },
+  actorUserId: string,
+) {
+  return getPrismaClient().$transaction(async tx => {
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${tenantId}), hashtext('accounting-journal-number'))::text`;
+
+    const entry = await tx.accountingJournalEntry.findFirst({
+      where: { id: entryId, tenantId },
+      include: { lines: true },
+    });
+
+    if (!entry || entry.status !== "DRAFT" ||
+        entry.sourceType !== "MANUAL") {
+      throw new Error("Solo se pueden editar borradores manuales.");
+    }
+
+    if (entry.updatedAt.toISOString() !== data.expectedUpdatedAt) {
+      throw new Error("El asiento cambió. Actualiza la página.");
+    }
+
+    const previousPeriod = await tx.accountingPeriod.findFirst({
+      where: {
+        tenantId,
+        year: entry.date.getUTCFullYear(),
+        month: { in: [0, entry.date.getUTCMonth() + 1] },
+        status: { in: ["CLOSED", "LOCKED"] },
+      },
+    });
+
+    if (previousPeriod) {
+      throw new Error("El período original está cerrado.");
+    }
+
+    if (!data.description.trim() ||
+        data.description.length > 500 ||
+        data.lines.length > 100) {
+      throw new Error("Datos del asiento inválidos.");
+    }
+
+    const totals = await validateManualDraft(
+      tx, tenantId, data.date, data.lines,
+    );
+
+    const existingLines = new Map(
+      entry.lines.map(line => [line.id, line]),
+    );
+
+    const retainedIds = data.lines
+      .map(line => line.id)
+      .filter((id): id is string => Boolean(id));
+
+    if (
+      new Set(retainedIds).size !== retainedIds.length ||
+      retainedIds.some(id => !existingLines.has(id))
+    ) {
+      throw new Error("Las líneas no corresponden al asiento.");
+    }
+
+    await tx.accountingJournalLine.deleteMany({
+      where: {
+        tenantId,
+        entryId,
+        id: { notIn: retainedIds },
+      },
+    });
+
+    for (const line of data.lines) {
+      const values = {
+        accountId: line.accountId,
+        description: line.description ?? null,
+        debit: new Decimal(line.debit),
+        credit: new Decimal(line.credit),
+      };
+
+      if (line.id) {
+        await tx.accountingJournalLine.update({
+          where: { id: line.id, tenantId, entryId },
+          data: values,
+        });
+      } else {
+        await tx.accountingJournalLine.create({
+          data: { ...values, tenantId, entryId },
+        });
+      }
+    }
+
+    const updated = await tx.accountingJournalEntry.update({
+      where: { id: entryId, tenantId, status: "DRAFT" },
+      data: {
+        date: data.date,
+        description: data.description.trim(),
+        ...totals,
+      },
+      include: {
+        lines: {
+          include: {
+            account: {
+              select: { id: true, code: true, name: true },
+            },
+          },
+        },
+      },
+    });
+
+    await tx.auditLog.create({
+      data: {
+        tenantId,
+        userId: actorUserId,
+        action: "accounting.journal_draft_updated",
+        entityType: "AccountingJournalEntry",
+        entityId: entryId,
+        metadata: {
+          previousDate: entry.date.toISOString(),
+          previousDescription: entry.description,
+          previousDebit: entry.totalDebit.toString(),
+          previousCredit: entry.totalCredit.toString(),
+          nextDate: data.date.toISOString(),
+          nextDescription: data.description.trim(),
+          nextDebit: totals.totalDebit.toString(),
+          nextCredit: totals.totalCredit.toString(),
+        },
+      },
+    });
+
+    return updated;
+  });
+}
+
 export async function postJournalEntry(
   tenantId: string,
   entryId: string,
   postedByUserId: string,
 ) {
-  const prisma = getPrismaClient();
+  return getPrismaClient().$transaction(async tx => {
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${tenantId}), hashtext('accounting-journal-number'))::text`;
 
-  const entry = await prisma.accountingJournalEntry.findFirst({
-    where: { id: entryId, tenantId },
-  });
+    const entry = await tx.accountingJournalEntry.findFirst({
+      where: { id: entryId, tenantId },
+      include: { lines: true },
+    });
 
-  if (!entry) throw new Error("Asiento no encontrado");
-  if (entry.status !== "DRAFT") throw new Error("Solo se pueden contabilizar asientos en borrador");
+    if (!entry) throw new Error("Asiento no encontrado");
 
-  return prisma.accountingJournalEntry.update({
-    where: { id: entryId },
-    data: {
-      status: "POSTED",
-      postedByUserId,
-      postedAt: new Date(),
-    },
+    if (entry.status !== "DRAFT" ||
+        entry.sourceType !== "MANUAL") {
+      throw new Error(
+        "Solo se pueden contabilizar borradores manuales."
+      );
+    }
+
+    const totals = await validateManualDraft(
+      tx,
+      tenantId,
+      entry.date,
+      entry.lines.map(line => ({
+        accountId: line.accountId,
+        debit: line.debit.toString(),
+        credit: line.credit.toString(),
+      })),
+    );
+
+    return tx.accountingJournalEntry.update({
+      where: { id: entryId, tenantId, status: "DRAFT" },
+      data: {
+        ...totals,
+        status: "POSTED",
+        postedByUserId,
+        postedAt: new Date(),
+      },
+    });
   });
 }
 
@@ -174,8 +403,10 @@ export async function reverseJournalEntry(
   reversedByUserId: string,
   reversalDate: Date,
   transaction?: Prisma.TransactionClient,
+  reason?: string,
 ) {
   const reverse = async (tx: Prisma.TransactionClient) => {
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${tenantId}), hashtext('accounting-journal-number'))::text`;
     await tx.$queryRaw`SELECT "id" FROM "AccountingJournalEntry" WHERE "id"=${entryId} AND "tenantId"=${tenantId} FOR UPDATE`;
     const entry = await tx.accountingJournalEntry.findFirst({
       where: { id: entryId, tenantId },
@@ -184,8 +415,23 @@ export async function reverseJournalEntry(
 
     if (!entry) throw new Error("Asiento no encontrado");
     if (entry.status !== "POSTED") throw new Error("Solo se pueden reversar asientos contabilizados");
+
+    if (!Number.isFinite(reversalDate.getTime()) ||
+        reversalDate.getTime() < entry.date.getTime()) {
+      throw new Error("Fecha de reversión inválida.");
+    }
+
+    if (reason !== undefined && entry.sourceType !== "MANUAL") {
+      throw new Error("El asiento debe reversarse desde su origen.");
+    }
+
     if (await tx.accountingPeriod.findFirst({
-      where: { tenantId, status: { in: ["CLOSED", "LOCKED"] }, startDate: { lte: reversalDate }, endDate: { gte: reversalDate } },
+      where: {
+        tenantId,
+        year: reversalDate.getUTCFullYear(),
+        month: { in: [0, reversalDate.getUTCMonth() + 1] },
+        status: { in: ["CLOSED", "LOCKED"] },
+      },
     })) throw new Error("El período contable de la reversión está cerrado.");
 
     const reversalLines: JournalLineInput[] = entry.lines.map((line) => ({
@@ -208,7 +454,6 @@ export async function reverseJournalEntry(
       },
     });
 
-    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${tenantId}), hashtext('accounting-journal-number'))::text`;
     const last = await tx.accountingJournalEntry.findFirst({
       where: { tenantId, number: { gte: "ASICOM-", lt: "ASICON" } },
       orderBy: { number: "desc" },
@@ -227,7 +472,9 @@ export async function reverseJournalEntry(
         tenantId,
         number,
         date: reversalDate,
-        description: `Reversión de ${entry.number}: ${entry.description}`,
+        description: reason
+          ? `Reversión de ${entry.number}: ${reason}`
+          : `Reversión de ${entry.number}: ${entry.description}`,
         sourceType: "REVERSAL",
         sourceId: entry.id,
         status: "POSTED",
@@ -254,6 +501,23 @@ export async function reverseJournalEntry(
         reference: line.reference ?? null,
       })),
     });
+
+    if (reason) {
+      await tx.auditLog.create({
+        data: {
+          tenantId,
+          userId: reversedByUserId,
+          action: "accounting.journal_reversed",
+          entityType: "AccountingJournalEntry",
+          entityId: entry.id,
+          metadata: {
+            reason,
+            reversalId: reversal.id,
+            reversalDate: reversalDate.toISOString(),
+          },
+        },
+      });
+    }
 
     return reversal;
   };
@@ -333,17 +597,74 @@ export async function createOpeningBalanceEntry(
   lines: JournalLineInput[],
   createdByUserId: string,
 ) {
+  if (!Number.isInteger(year) || year < 1900 || year > 9999) {
+    throw new Error("Ejercicio contable inválido.");
+  }
+
   const { totalDebit, totalCredit } = validateLines(lines);
   const prisma = getPrismaClient();
   const sourceId = `opening-${year}`;
 
-  const existing = await prisma.accountingJournalEntry.findFirst({
-    where: { tenantId, sourceType: "OPENING", sourceId },
-  });
-  if (existing) throw new Error("Ya existe un asiento de apertura para este año");
-
   return prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${tenantId}), hashtext('accounting-journal-number'))::text`;
+    const existing = await tx.accountingJournalEntry.findFirst({
+      where: { tenantId, sourceType: "OPENING", sourceId },
+    });
+
+    if (existing) {
+      throw new Error("Ya existe un asiento de apertura para este año.");
+    }
+
+    const blocked = await tx.accountingPeriod.findFirst({
+      where: {
+        tenantId,
+        year,
+        month: { in: [0, 1] },
+        status: { in: ["CLOSED", "LOCKED"] },
+      },
+    });
+
+    if (blocked) {
+      throw new Error("El período de apertura está cerrado.");
+    }
+
+    const ids = [...new Set(lines.map(line => line.accountId))];
+
+    const accounts = await tx.accountingAccount.count({
+      where: {
+        id: { in: ids },
+        tenantId,
+        active: true,
+        allowsPosting: true,
+        isGroup: false,
+        rootType: { in: ["ASSET", "LIABILITY", "EQUITY"] },
+        plan: { tenantId, status: "ACTIVE" },
+      },
+    });
+
+    if (accounts !== ids.length) {
+      throw new Error("El asiento de apertura contiene cuentas inválidas.");
+    }
+
+    const centers = [...new Set(
+      lines.map(line => line.costCenterId)
+        .filter((id): id is string => Boolean(id))
+    )];
+
+    if (centers.length) {
+      const validCenters = await tx.accountingCostCenter.count({
+        where: {
+          tenantId,
+          id: { in: centers },
+          active: true,
+        },
+      });
+
+      if (validCenters !== centers.length) {
+        throw new Error("Centros de costo inválidos.");
+      }
+    }
+
     const last = await tx.accountingJournalEntry.findFirst({
       where: { tenantId, number: { gte: "ASICOM-", lt: "ASICON" } },
       orderBy: { number: "desc" },
@@ -361,7 +682,7 @@ export async function createOpeningBalanceEntry(
       data: {
         tenantId,
         number,
-        date: new Date(year, 0, 1),
+        date: new Date(Date.UTC(year, 0, 1)),
         description: `Saldos iniciales del ejercicio ${year}`,
         sourceType: "OPENING",
         sourceId,

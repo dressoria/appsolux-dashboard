@@ -17,14 +17,14 @@ const actionsPath = new URL(
 
 test("Export endpoint requires auth", async () => {
   const source = await readFile(routePath, "utf8");
-  assert.match(source, /getCurrentUser/);
-  assert.match(source, /AUTH_REQUIRED/);
-  assert.match(source, /401/);
+  assert.match(source, /importActor/);
+  const guard = await readFile(new URL("./import-http.ts", import.meta.url), "utf8");
+  assert.match(guard, /getCurrentUser/); assert.match(guard, /401/);
 });
 
 test("Export scopes to current tenant only", async () => {
   const source = await readFile(routePath, "utf8");
-  assert.match(source, /getCurrentTenant/);
+  assert.match(source, /importActor/);
   assert.match(source, /tenantId: tenant\.id/);
   assert.doesNotMatch(source, /tenantId.*searchParams|searchParams.*tenantId/);
 });
@@ -55,7 +55,7 @@ test("Filtered scope respects q and type params", async () => {
 test("Export uses exactly productImportColumns (20 columns)", async () => {
   const source = await readFile(routePath, "utf8");
   assert.match(source, /import.*\{.*productImportColumns.*\}.*from/);
-  assert.match(source, /addRow\(\[\.\.\.productImportColumns\]\)/);
+  assert.match(source, /addRow\(\[\.\.\.productImportColumns, "stock_actual_informativo"\]\)/);
 });
 
 test("productImportColumns has exactly 20 entries", async () => {

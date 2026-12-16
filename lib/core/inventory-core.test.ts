@@ -184,7 +184,7 @@ test("M-02 – inventory-import has preview and confirm", () => {
 });
 
 test("M-03 – confirmImport creates OPENING movements for initial stock", () => {
-  const source = read("lib/core/inventory-import.ts");
+  const source = read("lib/core/product-import.ts") + read("lib/core/inventory-movements.ts");
   assert.ok(source.includes("OPENING"), "Must create OPENING movements for initial stock");
 });
 

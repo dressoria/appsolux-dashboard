@@ -1,9 +1,10 @@
+import { withSupportAudit } from "@/lib/core/support-route-audit";
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { getCurrentTenant } from "@/lib/tenant/current-tenant";
 import { getUnits, createUnit, updateUnit } from "@/lib/core/inventory-units";
 
-export async function GET() {
+async function GETHandler() {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Sesión requerida." }, { status: 401 });
   const tenant = await getCurrentTenant(user);
@@ -11,7 +12,7 @@ export async function GET() {
   return NextResponse.json(units);
 }
 
-export async function POST(req: NextRequest) {
+async function POSTHandler(req: NextRequest) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Sesión requerida." }, { status: 401 });
   const tenant = await getCurrentTenant(user);
@@ -27,3 +28,6 @@ export async function POST(req: NextRequest) {
   const unit = await createUnit(tenant.id, body);
   return NextResponse.json(unit, { status: 201 });
 }
+
+export const GET = withSupportAudit(GETHandler);
+export const POST = withSupportAudit(POSTHandler);

@@ -8,6 +8,7 @@ import { ArrowLeft, FileDown, Plus, Save, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { routes } from "@/config/routes";
+import { QuickProductModal, type QuickProductResult } from "@/components/appsolux/products/quick-product-modal";
 
 type Customer = {
   id: string;
@@ -72,6 +73,8 @@ export function ProformaEditor({
   const [customerId, setCustomerId] = useState(initial?.customerId ?? "");
   const [customerSearch, setCustomerSearch] = useState("");
   const [productSearch, setProductSearch] = useState("");
+  const [quickProductOpen, setQuickProductOpen] = useState(false);
+  const [localProducts, setLocalProducts] = useState<Product[]>([]);
   const [establishmentId, setEstablishmentId] = useState(
     initial?.establishmentId ?? establishments[0]?.id ?? "",
   );
@@ -94,9 +97,13 @@ export function ProformaEditor({
   const [message, setMessage] = useState("");
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
+  const allProducts = useMemo(
+    () => [...products, ...localProducts],
+    [products, localProducts],
+  );
   const productById = useMemo(
-    () => new Map(products.map((product) => [product.id, product])),
-    [products],
+    () => new Map(allProducts.map((product) => [product.id, product])),
+    [allProducts],
   );
   const selectedCustomer = customers.find(
     (customer) => customer.id === customerId,
@@ -116,7 +123,7 @@ export function ProformaEditor({
         .slice(0, 8)
     : [];
   const productMatches = productSearch
-    ? products
+    ? allProducts
         .filter((product) =>
           [product.name, product.code, product.description].some((value) =>
             value?.toLowerCase().includes(productSearch.toLowerCase()),
@@ -381,7 +388,7 @@ export function ProformaEditor({
                 onChange={(event) => setProductSearch(event.target.value)}
                 placeholder="Buscar producto por código, nombre o descripción"
               />
-              {productMatches.length ? (
+              {(productMatches.length > 0 || productSearch.trim()) ? (
                 <div className="absolute z-10 mt-1 w-full rounded-lg border bg-white shadow">
                   {productMatches.map((product) => (
                     <button
@@ -397,6 +404,16 @@ export function ProformaEditor({
                       </span>
                     </button>
                   ))}
+                  {productSearch.trim() && (
+                    <button
+                      type="button"
+                      className="flex w-full items-center gap-2 border-t px-3 py-2 text-left text-sm font-medium text-[#1E52F1] hover:bg-blue-50"
+                      onClick={() => setQuickProductOpen(true)}
+                    >
+                      <Plus className="h-4 w-4" />
+                      Crear nuevo producto
+                    </button>
+                  )}
                 </div>
               ) : null}
             </div>
@@ -575,6 +592,26 @@ export function ProformaEditor({
           </div>
         </aside>
       </div>
+      <QuickProductModal
+        open={quickProductOpen}
+        onClose={() => setQuickProductOpen(false)}
+        initialSearch={productSearch}
+        onProductCreated={(result: QuickProductResult) => {
+          const newProduct: Product = {
+            id: result.id,
+            name: result.name,
+            code: result.primaryCode,
+            description: result.description,
+            price: result.price,
+            price2: result.price2,
+            price3: result.price3,
+            stock: result.stock,
+            taxRate: result.taxRate,
+          };
+          setLocalProducts((prev) => [...prev, newProduct]);
+          addProduct(newProduct);
+        }}
+      />
     </div>
   );
 }

@@ -131,14 +131,19 @@ export function SriCompanyForm({
           <ChevronDown className={cn("h-4 w-4 transition", additionalOpen && "rotate-180")} />
         </button>
         {additionalOpen ? (
-          <div className="grid gap-4 border-t border-slate-100 p-4 sm:grid-cols-2">
-            <div className="space-y-2">
-              <Label htmlFor="specialTaxpayerNumber">Contribuyente especial</Label>
-              <Input id="specialTaxpayerNumber" name="specialTaxpayerNumber" placeholder="Número de resolución" defaultValue={initialProfile?.specialTaxpayerNumber ?? ""} />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="withholdingAgentResolution">Agente de retención</Label>
-              <Input id="withholdingAgentResolution" name="withholdingAgentResolution" placeholder="Número de resolución" defaultValue={initialProfile?.withholdingAgentResolution ?? ""} />
+          <div className="border-t border-slate-100 p-4">
+            <p className="mb-4 text-xs text-slate-500">Estos campos son opcionales. Complétalos solo si el SRI te ha designado como contribuyente especial o agente de retención mediante resolución oficial.</p>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-2">
+                <Label htmlFor="specialTaxpayerNumber">Contribuyente especial</Label>
+                <Input id="specialTaxpayerNumber" name="specialTaxpayerNumber" placeholder="Número de resolución" defaultValue={initialProfile?.specialTaxpayerNumber ?? ""} />
+                <p className="text-[11px] text-slate-400">Si tienes resolución del SRI que te designa contribuyente especial, ingresa el número aquí.</p>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="withholdingAgentResolution">Agente de retención</Label>
+                <Input id="withholdingAgentResolution" name="withholdingAgentResolution" placeholder="Número de resolución" defaultValue={initialProfile?.withholdingAgentResolution ?? ""} />
+                <p className="text-[11px] text-slate-400">Solo si el SRI te ha designado como agente de retención mediante resolución.</p>
+              </div>
             </div>
           </div>
         ) : null}

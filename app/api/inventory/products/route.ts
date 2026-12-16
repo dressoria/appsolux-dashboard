@@ -1,14 +1,15 @@
+import { withSupportAudit } from "@/lib/core/support-route-audit";
 import { productErrorResponse } from "@/lib/core/inventory-product-errors";
 import { ProductInputError } from "@/lib/core/inventory-product-input";
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { getCurrentTenant } from "@/lib/tenant/current-tenant";
-import { getProducts, createProduct } from "@/lib/core/inventory-products";
-import { createMovement } from "@/lib/core/inventory-movements";
-import { checkPlanLimit, planLimitErrorResponse } from "@/lib/core/plan-limits";
-import { Decimal } from "@prisma/client/runtime/library";
+import { getProducts } from "@/lib/core/inventory-products";
+import { createCatalogProduct } from "@/lib/core/quick-product";
+import { hasPermission } from "@/lib/auth/permissions";
+import { boundedJson } from "@/lib/core/tabular-file";
 
-export async function GET(req: NextRequest) {
+async function GETHandler(req: NextRequest) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ code: "AUTH_REQUIRED", message: "Sesión requerida." }, { status: 401 });
   const tenant = await getCurrentTenant(user);
@@ -30,47 +31,21 @@ export async function GET(req: NextRequest) {
   return NextResponse.json(result);
 }
 
-export async function POST(req: NextRequest) {
+async function POSTHandler(req: NextRequest) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ code: "AUTH_REQUIRED", message: "Sesión requerida." }, { status: 401 });
   const tenant = await getCurrentTenant(user);
 
-  const limitCheck = await checkPlanLimit(tenant.id, "products");
-  if (!limitCheck.allowed) {
-    const err = planLimitErrorResponse(limitCheck);
-    return NextResponse.json(err.body, { status: err.status });
-  }
-
   try {
-    const body = await req.json();
-    if (!body || typeof body !== "object" || Array.isArray(body)) throw new ProductInputError("Datos de producto inválidos.");
-
-    const initialStock = Number(body.initialStock) || 0;
-    const initialWarehouseId = typeof body.initialWarehouseId === "string" ? body.initialWarehouseId : "";
-    delete body.initialStock;
-    delete body.initialWarehouseId;
-
-    const product = await createProduct(tenant.id, body);
-
-    if (initialStock > 0 && initialWarehouseId && product.trackInventory) {
-      await createMovement(tenant.id, {
-        productId: product.id,
-        warehouseId: initialWarehouseId,
-        direction: "IN",
-        quantity: new Decimal(initialStock),
-        movementType: "OPENING",
-        date: new Date(),
-        description: "Stock inicial al crear producto",
-        sourceType: "product_creation",
-        sourceId: product.id,
-        createdByUserId: user.id,
-        unitCost: product.cost ? new Decimal(product.cost.toString()) : undefined,
-      });
-    }
-
+    if (!hasPermission(user, "erp:manage")) throw new ProductInputError("Permisos insuficientes.", undefined, "FORBIDDEN", 403);
+    const body = await boundedJson(req, 131072);
+    const product = await createCatalogProduct(tenant.id, user.id, body, req.headers.get("Idempotency-Key") ?? undefined, user.supportSession);
     return NextResponse.json(product, { status: 201 });
   } catch (error) {
     const result = productErrorResponse(error);
     return NextResponse.json(result.body, { status: result.status });
   }
 }
+
+export const GET = withSupportAudit(GETHandler);
+export const POST = withSupportAudit(POSTHandler);

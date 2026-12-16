@@ -14,7 +14,7 @@ export async function createUnit(
   data: { code: string; name: string; abbreviation?: string },
 ) {
   const prisma = getPrismaClient();
-  return prisma.inventoryUnit.create({ data: { tenantId, ...data } });
+  return prisma.inventoryUnit.create({ data: { tenantId, code: data.code, name: data.name, abbreviation: data.abbreviation } });
 }
 
 export async function updateUnit(
@@ -23,5 +23,5 @@ export async function updateUnit(
   data: { name?: string; abbreviation?: string; active?: boolean },
 ) {
   const prisma = getPrismaClient();
-  return prisma.inventoryUnit.update({ where: { id, tenantId }, data });
+  return prisma.inventoryUnit.update({ where: { id, tenantId }, data: Object.fromEntries(['name', 'code', 'abbreviation', 'active'].filter(key => key in data).map(key => [key, data[key as keyof typeof data]])) });
 }

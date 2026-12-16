@@ -96,5 +96,7 @@ export function normalizeProductInput(input: Record<string, unknown>, existing?:
 
 export function productPriceCalculation(price: number, cost: number, taxRate: number) {
   const gain = price - cost;
-  return { gain, margin: cost > 0 ? gain / cost * 100 : 0, withTax: price * (1 + taxRate / 100) };
+  const centsWithTax = price * (100 + taxRate);
+  const withTax = Math.round(centsWithTax + Number.EPSILON * Math.max(1, Math.abs(centsWithTax))) / 100;
+  return { gain, margin: cost > 0 ? gain / cost * 100 : 0, withTax };
 }

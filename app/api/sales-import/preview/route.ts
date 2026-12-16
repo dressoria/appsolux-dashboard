@@ -1,3 +1,5 @@
+import { boundedForm } from "@/lib/core/tabular-file";
+import { requireTenantOperationalAccess } from "@/lib/core/tenant-operational-access";
 import { NextResponse } from "next/server";
 
 import { hasPermission } from "@/lib/auth/permissions";
@@ -24,9 +26,10 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: false, error: "No tiene permisos para importar." }, { status: 403 });
   }
 
+  await requireTenantOperationalAccess(tenant.id);
   let formData: FormData;
   try {
-    formData = await request.formData();
+    formData = await boundedForm(request);
   } catch {
     return NextResponse.json({ ok: false, error: "Archivo no recibido." }, { status: 400 });
   }
@@ -87,7 +90,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: true, fileName: file.name, preview, importMode });
   }
 
-  let rows = await readImportFile(buffer, file.name);
+  let rows: Awaited<ReturnType<typeof readImportFile>>;
+  try { rows = await readImportFile(buffer, file.name); } catch { return NextResponse.json({ ok: false, error: "Archivo inválido. Revisa el formato y las celdas." }, { status: 400 }); }
 
   if (rows.length === 0) {
     return NextResponse.json({ ok: false, error: "El archivo no contiene filas." }, { status: 400 });

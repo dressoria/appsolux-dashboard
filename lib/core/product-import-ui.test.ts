@@ -14,9 +14,10 @@ let preview: typeof import("../../app/api/inventory/products/import/preview/rout
 let validate: typeof import("../../app/api/inventory/products/import/validate/route");
 let confirm: typeof import("../../app/api/inventory/products/import/confirm/route");
 test.before(async () => {
+  mock.module("next/headers", { namedExports: { cookies: async () => ({ get: () => undefined }) } });
   mock.module(resolve("lib/security/server-only.ts"), { namedExports: {} });
   mock.module("next/navigation", { namedExports: { useRouter: () => ({ push() {}, refresh() {} }) } });
-  mock.module(resolve("lib/auth/current-user.ts"), { namedExports: { getCurrentUser: async () => ({ id: "user-a", tenant: { id: "tenant-a" } }) } });
+  mock.module(resolve("lib/auth/current-user.ts"), { namedExports: { getCurrentUser: async () => ({ id: "user-a", role: "owner", tenant: { id: "tenant-a" } }) } });
   mock.module(resolve("lib/tenant/current-tenant.ts"), { namedExports: { getCurrentTenant: async () => ({ id: "tenant-a" }) } });
   mock.module(resolve("lib/core/tenant-operational-access.ts"), { namedExports: { requireTenantOperationalAccess: async () => undefined } });
   ui = await import("../../app/facturacion/products/product-actions-client");

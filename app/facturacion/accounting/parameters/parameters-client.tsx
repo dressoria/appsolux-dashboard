@@ -14,63 +14,19 @@ type Mapping = {
 };
 
 type Props = {
+  canWrite: boolean;
+  autoPostingEnabled: boolean;
+  tabs: Record<string, string[]>;
+  labels: Record<string, string>;
   initialMappings: Mapping[];
   accounts: Account[];
   hasPlan: boolean;
 };
 
-const TABS: Record<string, string[]> = {
-  General: ["TRANSITORY_CLEARING", "ASSUMED_WITHHOLDING_LIABILITY", "ASSUMED_WITHHOLDING_EXPENSE"],
-  Cartera: [
-    "CUSTOMER_RECEIVABLE_LOCAL", "CUSTOMER_RECEIVABLE_FOREIGN",
-    "CUSTOMER_ADVANCE_LOCAL", "CUSTOMER_ADVANCE_FOREIGN", "IMPORTED_CUSTOMER_OBLIGATION",
-    "SUPPLIER_PAYABLE_LOCAL", "SUPPLIER_PAYABLE_FOREIGN",
-    "SUPPLIER_ADVANCE_LOCAL", "SUPPLIER_ADVANCE_FOREIGN", "IMPORTED_SUPPLIER_OBLIGATION",
-  ],
-  Inventario: [
-    "INVENTORY_TAXABLE", "INVENTORY_ZERO", "INVENTORY_NON_OBJECT", "INVENTORY_EXEMPT",
-    "COGS_TAXABLE", "COGS_ZERO", "COGS_NON_OBJECT", "COGS_EXEMPT",
-    "UNSUPPORTED_MERCHANDISE", "PHYSICAL_COUNT_ADJUSTMENT",
-  ],
-  Impuestos: ["VAT_OUTPUT", "VAT_INPUT", "VAT_COST_EXPENSE"],
-  "Cuentas Cierre": ["CLOSING_ACCUMULATED_RESULTS", "CLOSING_PROFIT_LOSS", "CLOSING_CURRENT_RESULT"],
-  Tarjetas: ["CARD_CLEARING"],
-};
-
-const KEY_LABELS: Record<string, string> = {
-  TRANSITORY_CLEARING: "Cuenta transitoria",
-  ASSUMED_WITHHOLDING_LIABILITY: "Retención asumida – pasivo",
-  ASSUMED_WITHHOLDING_EXPENSE: "Retención asumida – gasto",
-  CUSTOMER_RECEIVABLE_LOCAL: "CxC local",
-  CUSTOMER_RECEIVABLE_FOREIGN: "CxC exterior",
-  CUSTOMER_ADVANCE_LOCAL: "Anticipo clientes local",
-  CUSTOMER_ADVANCE_FOREIGN: "Anticipo clientes exterior",
-  IMPORTED_CUSTOMER_OBLIGATION: "Obligación importada clientes",
-  SUPPLIER_PAYABLE_LOCAL: "CxP local",
-  SUPPLIER_PAYABLE_FOREIGN: "CxP exterior",
-  SUPPLIER_ADVANCE_LOCAL: "Anticipo proveedores local",
-  SUPPLIER_ADVANCE_FOREIGN: "Anticipo proveedores exterior",
-  IMPORTED_SUPPLIER_OBLIGATION: "Obligación importada proveedores",
-  INVENTORY_TAXABLE: "Inventario gravado",
-  INVENTORY_ZERO: "Inventario tarifa 0",
-  INVENTORY_NON_OBJECT: "Inventario no objeto",
-  INVENTORY_EXEMPT: "Inventario exento",
-  COGS_TAXABLE: "Costo ventas gravado",
-  COGS_ZERO: "Costo ventas tarifa 0",
-  COGS_NON_OBJECT: "Costo ventas no objeto",
-  COGS_EXEMPT: "Costo ventas exento",
-  UNSUPPORTED_MERCHANDISE: "Mercadería sin sustento",
-  PHYSICAL_COUNT_ADJUSTMENT: "Ajuste conteo físico",
-  VAT_OUTPUT: "IVA en ventas",
-  VAT_INPUT: "IVA en compras",
-  VAT_COST_EXPENSE: "IVA al costo/gasto",
-  CLOSING_ACCUMULATED_RESULTS: "Resultados acumulados",
-  CLOSING_PROFIT_LOSS: "Utilidad/pérdida ejercicio",
-  CLOSING_CURRENT_RESULT: "Resultado ejercicio actual",
-  CARD_CLEARING: "Cuenta puente tarjetas",
-};
-
-export function ParametersClient({ initialMappings, accounts, hasPlan }: Props) {
+export function ParametersClient({
+  initialMappings, accounts, hasPlan, canWrite,
+  autoPostingEnabled, tabs: TABS, labels: KEY_LABELS,
+}: Props) {
   const [activeTab, setActiveTab] = useState(Object.keys(TABS)[0]);
   const [mappingState, setMappingState] = useState<Record<string, string>>(() => {
     const state: Record<string, string> = {};
@@ -78,6 +34,46 @@ export function ParametersClient({ initialMappings, accounts, hasPlan }: Props) 
     return state;
   });
   const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
+  const [automatic, setAutomatic] = useState(autoPostingEnabled);
+
+  async function request(url: string, body: unknown) {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data.message || data.error || `Error HTTP ${res.status}`);
+    }
+    return data;
+  }
+
+  async function changeAutomatic() {
+    if (!canWrite || saving) return;
+    if (!window.confirm(
+      automatic
+        ? "¿Confirmas desactivar la contabilización automática?"
+        : "¿Confirmas activar la contabilización automática? Verifica previamente todas las cuentas y períodos."
+    )) return;
+
+    setSaving(true);
+    setError("");
+    setSuccess("");
+    try {
+      const data = await request("/api/accounting/settings", {
+        autoPostingEnabled: !automatic,
+      });
+      setAutomatic(data.autoPostingEnabled);
+      setSuccess("Configuración guardada correctamente.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Error de configuración.");
+    } finally {
+      setSaving(false);
+    }
+  }
 
   if (!hasPlan) {
     return (
@@ -90,22 +86,67 @@ export function ParametersClient({ initialMappings, accounts, hasPlan }: Props) 
   }
 
   async function save() {
+    if (!canWrite || saving) return;
     setSaving(true);
-    const keys = TABS[activeTab];
-    const toSave = keys
-      .filter((key) => mappingState[key])
-      .map((key) => ({ key, accountId: mappingState[key] }));
+    setError("");
+    setSuccess("");
 
-    await fetch("/api/accounting/parameters", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ mappings: toSave }),
-    });
-    setSaving(false);
+    try {
+      const keys = TABS[activeTab];
+      const mappings = keys
+        .filter(key => mappingState[key])
+        .map(key => ({ key, accountId: mappingState[key] }));
+
+      const removed = initialMappings.filter(m =>
+        keys.includes(m.key) && !mappingState[m.key]
+      );
+
+      if (removed.length) {
+        throw new Error("No se puede quitar una cuenta asignada desde esta operación. Selecciona una cuenta de reemplazo.");
+      }
+
+      if (!mappings.length) {
+        throw new Error("Selecciona al menos una cuenta.");
+      }
+
+      await request("/api/accounting/parameters", { mappings });
+      setSuccess("Parámetros guardados correctamente.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Error al guardar.");
+    } finally {
+      setSaving(false);
+    }
   }
 
   return (
     <div className="space-y-4">
+      {error && (
+        <div role="alert" className="rounded-lg bg-red-50 p-4 text-sm text-red-700">
+          {error}
+        </div>
+      )}
+      {success && (
+        <div role="status" className="rounded-lg bg-green-50 p-4 text-sm text-green-700">
+          {success}
+        </div>
+      )}
+      <Card>
+        <CardContent className="flex flex-wrap items-center justify-between gap-4 p-4">
+          <div>
+            <h2 className="font-semibold">Contabilización automática</h2>
+            <p className="text-sm text-muted-foreground">
+              Estado: {automatic ? "Activa" : "Inactiva"}
+            </p>
+          </div>
+          {canWrite && (
+            <Button variant="outline" disabled={saving}
+              onClick={changeAutomatic}>
+              {automatic ? "Desactivar" : "Activar"}
+            </Button>
+          )}
+        </CardContent>
+      </Card>
+
       <div className="flex flex-wrap gap-2">
         {Object.keys(TABS).map((tab) => (
           <button
@@ -132,6 +173,7 @@ export function ParametersClient({ initialMappings, accounts, hasPlan }: Props) 
                   {KEY_LABELS[key] ?? key}
                 </label>
                 <select
+                  disabled={!canWrite || saving}
                   value={mappingState[key] ?? ""}
                   onChange={(e) =>
                     setMappingState((prev) => ({ ...prev, [key]: e.target.value }))
@@ -149,7 +191,7 @@ export function ParametersClient({ initialMappings, accounts, hasPlan }: Props) 
             ))}
           </div>
           <div className="mt-4 flex justify-end">
-            <Button onClick={save} disabled={saving}>
+            <Button onClick={save} disabled={saving || !canWrite}>
               {saving ? "Guardando..." : "Guardar"}
             </Button>
           </div>

@@ -455,13 +455,17 @@ export async function transfer(actor: Actor, input: Record<string, unknown>) {
 export async function reverseManualMovement(
   actor: Actor,
   input: Record<string, unknown>,
+  allowAdvancedTreasury = true,
 ) {
   return financialTransaction(async (tx) => {
     const movementId = id(input.id);
     await lock(tx, "TreasuryMovement", actor.tenantId, [movementId]);
     const original = await tx.treasuryMovement.findFirst({
       where: { id: movementId, tenantId: actor.tenantId },
-      include: { reversal: true },
+      include: {
+        reversal: true,
+        account: { select: { type: true, tenantId: true } },
+      },
     });
     if (
       !original ||
@@ -474,6 +478,17 @@ export async function reverseManualMovement(
       throw new TreasuryError(
         "Este movimiento requiere corregir su operación de origen.",
       );
+    if (original.account.tenantId !== actor.tenantId) {
+      throw new TreasuryError("Cuenta no disponible.", 404);
+    }
+
+    if (!allowAdvancedTreasury && original.account.type !== "CASH") {
+      throw new TreasuryError(
+        "La reversión de movimientos bancarios requiere el plan Empresarial.",
+        403,
+      );
+    }
+
     if (original.reversal) return original.reversal;
     const reason = text(input.reason, "Motivo del reverso")!;
     const movement = await appendMovement(tx, actor, {

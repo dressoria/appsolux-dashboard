@@ -1,8 +1,12 @@
+import { SupportModeBar } from "@/components/appsolux/admin/support-mode-bar";
 import type { ReactNode } from "react";
 import { requireDashboardSession } from "@/lib/core/require-dashboard-session";
 import { isClerkAuth } from "@/lib/auth/provider";
 import { getTenantModeState } from "@/lib/core/tenant-mode";
-import { getTenantSubscription } from "@/lib/core/plans";
+import { getTenantPlanState } from "@/lib/core/plans";
+import {
+  getTenantCommercialPlan,
+} from "@/lib/core/capabilities";
 import { DashboardFrame } from "./dashboard-frame";
 import { buildSidebarNavigation } from "./sidebar";
 
@@ -20,11 +24,16 @@ export async function DashboardShell({
   contentClassName = "mx-auto max-w-6xl",
 }: DashboardShellProps) {
   const { user, tenant } = await requireDashboardSession();
-  const [tenantMode, subscription] = await Promise.all([
+  const [tenantMode, planState, commercialPlan] = await Promise.all([
     getTenantModeState(tenant),
-    getTenantSubscription(tenant.id).catch(() => null),
+    getTenantPlanState(tenant.id),
+    getTenantCommercialPlan(tenant.id),
   ]);
-  const navigationGroups = buildSidebarNavigation(tenantMode);
+
+  const navigationGroups = buildSidebarNavigation(
+    tenantMode,
+    commercialPlan,
+  );
   const userName = user.name?.trim() || "Usuario";
   const tenantName = tenant.name?.trim() || "Tu empresa";
 
@@ -35,10 +44,11 @@ export async function DashboardShell({
       contentClassName={contentClassName}
       userName={userName}
       tenantName={tenantName}
-      planName={subscription?.plan.name?.trim() || undefined}
+      planName={planState.planName}
       navigationGroups={navigationGroups}
       clerkActive={isClerkAuth()}
     >
+      {user.supportSession && <SupportModeBar />}
       {children}
     </DashboardFrame>
   );

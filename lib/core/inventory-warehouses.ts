@@ -46,15 +46,11 @@ export async function createWarehouse(
     isDefault?: boolean;
   },
 ) {
-  const prisma = getPrismaClient();
-  if (data.isDefault) {
-    await prisma.inventoryWarehouse.updateMany({
-      where: { tenantId, isDefault: true },
-      data: { isDefault: false },
-    });
-  }
-  return prisma.inventoryWarehouse.create({
-    data: { tenantId, ...data },
+  if (typeof data.code !== "string" || !data.code.trim() || typeof data.name !== "string" || !data.name.trim() || data.isDefault !== undefined && typeof data.isDefault !== "boolean") throw new Error("Datos de bodega inválidos.");
+  return getPrismaClient().$transaction(async tx => {
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${tenantId}), hashtext('warehouse-configuration'))::text`;
+    if (data.isDefault) await tx.inventoryWarehouse.updateMany({ where: { tenantId, isDefault: true }, data: { isDefault: false } });
+    return tx.inventoryWarehouse.create({ data: { tenantId, code: data.code.trim(), name: data.name.trim(), address: data.address, city: data.city, phone: data.phone, isDefault: data.isDefault } });
   });
 }
 
@@ -70,16 +66,12 @@ export async function updateWarehouse(
     isDefault?: boolean;
   },
 ) {
-  const prisma = getPrismaClient();
-  if (data.isDefault) {
-    await prisma.inventoryWarehouse.updateMany({
-      where: { tenantId, isDefault: true },
-      data: { isDefault: false },
-    });
-  }
-  return prisma.inventoryWarehouse.update({
-    where: { id, tenantId },
-    data,
+  if (data.name !== undefined && (typeof data.name !== "string" || !data.name.trim()) || data.isDefault !== undefined && typeof data.isDefault !== "boolean" || data.active !== undefined && typeof data.active !== "boolean") throw new Error("Datos de bodega inválidos.");
+  return getPrismaClient().$transaction(async tx => {
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${tenantId}), hashtext('warehouse-configuration'))::text`;
+    if (!await tx.inventoryWarehouse.findFirst({ where: { id, tenantId } })) throw new Error("Bodega no encontrada en esta empresa.");
+    if (data.isDefault) await tx.inventoryWarehouse.updateMany({ where: { tenantId, isDefault: true }, data: { isDefault: false } });
+    return tx.inventoryWarehouse.update({ where: { id, tenantId }, data: Object.fromEntries(['name', 'address', 'city', 'phone', 'active', 'isDefault'].filter(key => key in data).map(key => [key, data[key as keyof typeof data]])) });
   });
 }
 

@@ -1,6 +1,7 @@
 import "@/lib/security/server-only";
 import { createHash } from "node:crypto";
-import ExcelJS from "exceljs";
+import { parseFlexibleDate, parseFlexibleNumber } from "@/lib/core/import-export-contracts";
+import { readTabularFile } from "@/lib/core/tabular-file";
 import { getPrismaClient } from "@/lib/db/prisma";
 import {
   amount,
@@ -54,56 +55,31 @@ export function parseCsv(content: string): string[][] {
 export async function readImportFile(file: File): Promise<ImportRow[]> {
   if (file.size > 4 * 1024 * 1024)
     throw new TreasuryError("El archivo no puede superar 4 MB.");
-  let matrix: string[][];
-  if (/\.csv$/i.test(file.name)) matrix = parseCsv(await file.text());
-  else if (/\.xlsx$/i.test(file.name)) {
-    const workbook = new ExcelJS.Workbook();
-    try {
-      await workbook.xlsx.load(await file.arrayBuffer());
-    } catch {
-      throw new TreasuryError(
-        "No se pudo leer el XLSX. Verifica que sea un archivo válido y sin contraseña.",
-      );
-    }
-    const sheet = workbook.worksheets[0];
-    if (!sheet || sheet.rowCount > 1001 || sheet.columnCount > 30)
-      throw new TreasuryError(
-        "El archivo debe contener como máximo 1000 filas y 30 columnas.",
-      );
-    matrix = [];
-    sheet.eachRow((row) => {
-      const values: string[] = [];
-      for (let i = 1; i <= sheet.columnCount; i++) {
-        const value = row.getCell(i).value;
-        if (value && typeof value === "object" && !(value instanceof Date))
-          throw new TreasuryError(
-            "Usa valores simples, sin fórmulas ni celdas enriquecidas.",
-          );
-        values.push(
-          value instanceof Date
-            ? value.toISOString().slice(0, 10)
-            : value === null
-              ? ""
-              : String(value),
-        );
-      }
-      matrix.push(values);
-    });
-  } else throw new TreasuryError("Solo se aceptan CSV y XLSX.");
+  const matrix = await readTabularFile(file, 1000);
   if (matrix.length < 2 || matrix.length > 1001)
     throw new TreasuryError(
       "El archivo debe contener encabezados y entre 1 y 1000 registros.",
     );
   const headers = matrix[0].map(normalize);
+  if (headers.some(header => /^(id|tenant_?id|user_?id|.*_id)$/i.test(header))) throw new TreasuryError("No se admiten identificadores internos.");
   if (new Set(headers).size !== headers.length)
     throw new TreasuryError("Hay encabezados repetidos.");
   return matrix
     .slice(1)
     .map((row) =>
       Object.fromEntries(
-        headers.map((header, i) => [header, row[i]?.trim() ?? ""]),
+        headers.map((header, i) => [header, normalizeImportCell(header, row[i]?.trim() ?? "")]),
       ),
     );
+}
+function normalizeImportCell(key: string, value: string) {
+  if (["fecha", "fecha_emision", "fecha_vencimiento"].includes(key) && value) return parseFlexibleDate(value)!.toISOString();
+  if (["monto", "valor_original", "saldo_pendiente"].includes(key) && value !== "") {
+    const number = parseFlexibleNumber(value, key);
+    if (Math.abs(number * 100 - Math.round(number * 100)) > 0.000001) throw new TreasuryError("Los importes monetarios admiten dos decimales.");
+    return String(number);
+  }
+  return value;
 }
 export function readRows(value: unknown): ImportRow[] {
   if (!Array.isArray(value) || !value.length || value.length > 1000)
@@ -120,7 +96,7 @@ export function readRows(value: unknown): ImportRow[] {
     for (const [key, cell] of Object.entries(row)) {
       if (typeof cell !== "string" || cell.length > 2000)
         throw new TreasuryError("Celda inválida.");
-      result[normalize(key)] = cell.trim();
+      result[normalize(key)] = normalizeImportCell(normalize(key), cell.trim());
     }
     return result;
   });

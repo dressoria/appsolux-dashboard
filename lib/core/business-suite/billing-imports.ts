@@ -1,3 +1,4 @@
+import { parseFlexibleBool, parseFlexibleNumber, parseCsvContent, restoreCsvCell, parseImportMode, type ImportMode } from "@/lib/core/import-export-contracts";
 import "@/lib/security/server-only";
 
 import { disableErpnextCustomer, getErpnextCustomers, updateErpnextCustomer, createErpnextCustomer, createErpnextCustomerAddress } from "@/lib/api/erpnext/customers";
@@ -8,7 +9,7 @@ import { createAndSubmitErpnextStockEntry } from "@/lib/api/erpnext/stock-entrie
 import { getErpnextWarehouses } from "@/lib/api/erpnext/warehouses";
 import { getPrismaClient } from "@/lib/db/prisma";
 import { resolveBusinessSuiteErpMasterData } from "@/lib/core/business-suite/erpnext-master-data";
-import type { ErpnextCustomer, ErpnextItem, ErpnextTerritory, ErpnextWarehouse } from "@/types/erpnext";
+import type { ErpnextTerritory } from "@/types/erpnext";
 
 const MAX_IMPORT_ROWS = 500;
 
@@ -92,18 +93,8 @@ function normalizeText(value: string) {
   return value.trim().toLowerCase().replace(/\s+/g, " ");
 }
 
-function parseBoolean(value: string | undefined) {
-  const normalized = (value ?? "").trim().toLowerCase();
-  if (!normalized) return true;
-  return !["0", "false", "no", "inactivo", "inactive"].includes(normalized);
-}
-
-function parseNumber(value: string | undefined) {
-  const normalized = (value ?? "").trim().replace(",", ".");
-  if (!normalized) return null;
-  const parsed = Number(normalized);
-  return Number.isFinite(parsed) ? parsed : null;
-}
+function parseBoolean(value: string | undefined) { return parseFlexibleBool(value, true); }
+function parseNumber(value: string | undefined) { return value?.trim() ? parseFlexibleNumber(value, "valor") : null; }
 
 function csvEscape(value: string) {
   if (value.includes(",") || value.includes('"') || value.includes("\n")) {
@@ -172,57 +163,11 @@ export function buildImportTemplateCsv(type: BillingImportType) {
 }
 
 function parseCsv(text: string) {
-  const rows: string[][] = [];
-  let currentField = "";
-  let currentRow: string[] = [];
-  let inQuotes = false;
-
-  for (let index = 0; index < text.length; index += 1) {
-    const char = text[index];
-    const next = text[index + 1];
-
-    if (char === '"') {
-      if (inQuotes && next === '"') {
-        currentField += '"';
-        index += 1;
-        continue;
-      }
-
-      inQuotes = !inQuotes;
-      continue;
-    }
-
-    if (char === "," && !inQuotes) {
-      currentRow.push(currentField.trim());
-      currentField = "";
-      continue;
-    }
-
-    if ((char === "\n" || char === "\r") && !inQuotes) {
-      if (char === "\r" && next === "\n") {
-        index += 1;
-      }
-
-      currentRow.push(currentField.trim());
-      currentField = "";
-
-      if (currentRow.some((value) => value.length > 0)) {
-        rows.push(currentRow);
-      }
-      currentRow = [];
-      continue;
-    }
-
-    currentField += char;
-  }
-
-  if (currentField.length > 0 || currentRow.length > 0) {
-    currentRow.push(currentField.trim());
-    if (currentRow.some((value) => value.length > 0)) {
-      rows.push(currentRow);
-    }
-  }
-
+  if (Buffer.byteLength(text, "utf8") > 5 * 1024 * 1024) throw new Error("Archivo mayor de 5 MB.");
+  const rows = parseCsvContent(text).map(row => row.map(restoreCsvCell));
+  const headers = rows[0]?.map(value => value.trim().toLowerCase()) ?? [];
+  if (new Set(headers).size !== headers.length || headers.some(header => /^(id|tenant_?id|user_?id)$/i.test(header))) throw new Error("Encabezados duplicados o identificadores internos.");
+  for (const row of rows) for (const value of row) if (/^[\s\u0000-\u001f]*[=@]/.test(value)) throw new Error("No se admiten fórmulas en CSV.");
   return rows;
 }
 
@@ -343,7 +288,6 @@ async function buildProductPreview(
     if (!sku.trim() && !barcode.trim()) {
       warnings.push("No se indicó SKU ni código de barras; se intentará resolver por nombre.");
     }
-    if (price == null || price < 0) errors.push("El precio es inválido.");
     if (cost != null && cost < 0) errors.push("El costo es inválido.");
     if (initialStock < 0) errors.push("El stock inicial no puede ser negativo.");
 
@@ -371,6 +315,7 @@ async function buildProductPreview(
       (sku.trim() ? byItemCode.get(normalizeText(sku)) : null) ??
       (barcode.trim() ? byBarcode.get(normalizeText(barcode)) : null) ??
       byName.get(normalizeText(name));
+    if (price != null && price < 0 || price == null && !existing) errors.push("El precio es inválido.");
 
     const payload = {
       name: name.trim(),
@@ -556,11 +501,14 @@ async function buildCustomerPreview(
 export async function buildBillingImportPreview(
   tenantId: string,
   type: BillingImportType,
-  csvText: string
+  csvText: string,
+  importMode: ImportMode = "create_skip_existing",
 ) {
-  return type === "products"
-    ? buildProductPreview(tenantId, csvText)
-    : buildCustomerPreview(tenantId, csvText);
+  const result = await (type === "products" ? buildProductPreview(tenantId, csvText) : buildCustomerPreview(tenantId, csvText));
+  for (const row of result.rows) if (importMode === "create_skip_existing" && row.action === "update" || importMode === "update_only" && row.action === "create") row.action = "skip";
+  result.summary.createRows = result.rows.filter(row => row.action === "create").length;
+  result.summary.updateRows = result.rows.filter(row => row.action === "update").length;
+  return result;
 }
 
 async function upsertPricingForImport(
@@ -604,10 +552,13 @@ export async function confirmBillingImport(
   tenantId: string,
   type: BillingImportType,
   csvText: string,
-  options: { updateExisting?: boolean } = {}
+  options: { updateExisting?: boolean; importMode?: ImportMode } = {}
 ): Promise<BillingImportConfirmResult> {
-  const preview = await buildBillingImportPreview(tenantId, type, csvText);
-  const updateExisting = options.updateExisting !== false;
+  const mode = parseImportMode(options.importMode ?? (options.updateExisting === true ? "upsert" : "create_skip_existing"));
+  const preview = await buildBillingImportPreview(tenantId, type, csvText, mode);
+  const updateExisting = mode !== "create_skip_existing";
+  const source = parseCsv(csvText), sourceHeaders = source[0].map(normalizeText);
+  const supplied = (row: BaseImportRow, keys: string[]) => getRowValue(sourceHeaders, source[row.index] ?? [], keys).trim() !== "";
   const errors: string[] = [];
   let created = 0;
   let updated = 0;
@@ -644,6 +595,7 @@ export async function confirmBillingImport(
     const byName = new Map(items.map((item) => [normalizeText(item.item_name), item]));
 
     for (const row of productRows) {
+      if (row.action === "skip") { skipped++; continue; }
       if (row.errors.length > 0) {
         failed += 1;
         errors.push(`Fila ${row.index}: ${row.errors.join(" ")}`);
@@ -665,8 +617,8 @@ export async function confirmBillingImport(
 
           await updateErpnextItem(existing.name, {
             item_name: payload.name,
-            item_group: payload.itemGroup ?? undefined,
-            stock_uom: payload.uom ?? undefined,
+            item_group: supplied(row, ["categoria", "category", "item_group"]) ? payload.itemGroup ?? undefined : undefined,
+            stock_uom: supplied(row, ["unidad", "uom", "stock_uom"]) ? payload.uom ?? undefined : undefined,
             barcode: payload.barcode ?? undefined,
             is_stock_item: true,
           });
@@ -675,15 +627,8 @@ export async function confirmBillingImport(
             await disableErpnextItem(existing.name).catch(() => undefined);
           }
 
-          await upsertPricingForImport(tenantId, payload.itemCode, payload.name, payload.price);
-          if (payload.warehouse && payload.initialStock > 0) {
-            await maybeImportStock(
-              payload.itemCode,
-              payload.warehouse,
-              payload.initialStock,
-              payload.cost ?? payload.price
-            );
-          }
+          if (supplied(row, ["precio", "price"])) await upsertPricingForImport(tenantId, existing.item_code, payload.name, payload.price);
+
 
           updated += 1;
           continue;
@@ -713,11 +658,11 @@ export async function confirmBillingImport(
         }
 
         created += 1;
-      } catch (error) {
+      } catch {
         failed += 1;
         errors.push(
           `Fila ${row.index} (${payload.name}): ${
-            error instanceof Error ? error.message : "Error inesperado"
+            "No se pudo guardar el registro en ERPNext. Revisa los datos y la conexión."
           }`
         );
       }
@@ -744,6 +689,7 @@ export async function confirmBillingImport(
     );
 
     for (const row of customerRows) {
+      if (row.action === "skip") { skipped++; continue; }
       if (row.errors.length > 0) {
         failed += 1;
         errors.push(`Fila ${row.index}: ${row.errors.join(" ")}`);
@@ -766,8 +712,8 @@ export async function confirmBillingImport(
 
           await updateErpnextCustomer(existing.name, {
             customer_name: payload.name,
-            customer_type: payload.customerType,
-            territory: payload.territory ?? preview.masterData.territory ?? "All Territories",
+            customer_type: supplied(row, ["tipo_cliente", "customer_type"]) ? payload.customerType : existing.customer_type ?? "Individual",
+            territory: supplied(row, ["territorio", "territory"]) ? payload.territory ?? existing.territory ?? "All Territories" : existing.territory ?? "All Territories",
             tax_id: payload.taxId ?? undefined,
             mobile_no: payload.phone ?? undefined,
             email_id: payload.email ?? undefined,
@@ -802,11 +748,11 @@ export async function confirmBillingImport(
         }
 
         created += 1;
-      } catch (error) {
+      } catch {
         failed += 1;
         errors.push(
           `Fila ${row.index} (${payload.name}): ${
-            error instanceof Error ? error.message : "Error inesperado"
+            "No se pudo guardar el registro en ERPNext. Revisa los datos y la conexión."
           }`
         );
       }

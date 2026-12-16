@@ -78,6 +78,7 @@ export function getDefaultFeaturesForPlan(plan: CommercialPlan): TenantFeatureMa
         "warehouses",
         "kardex",
         "advanced_reports",
+        "purchase_sri_sync",
       ]);
     case "ADVANCED":
       return buildFeatureMap([
@@ -94,6 +95,7 @@ export function getDefaultFeaturesForPlan(plan: CommercialPlan): TenantFeatureMa
         "kardex",
         "advanced_reports",
         "shared_erp",
+        "purchase_sri_sync",
       ]);
     case "ENTERPRISE":
       return buildFeatureMap([
@@ -114,6 +116,8 @@ export function getDefaultFeaturesForPlan(plan: CommercialPlan): TenantFeatureMa
         "erp_provisioning",
         "beta_access",
         "sales_auto_sync",
+        "purchase_sri_sync",
+        "ai_invoicing",
       ]);
     case "BASIC":
     default:

@@ -2,6 +2,13 @@ import { TREASURY_NAVIGATION } from "@/config/treasury-navigation";
 import { SRI_TAX_NAVIGATION, SRI_SALES_NAVIGATION, SRI_PURCHASES_NAVIGATION } from "@/config/sri-tax-navigation";
 import { routes } from "@/config/routes";
 import type { TenantModeState } from "@/lib/core/tenant-mode";
+import { treasuryViewAccess } from "@/config/treasury-access";
+
+export type SidebarCommercialPlan =
+  | "BASIC"
+  | "PLUS"
+  | "ADVANCED"
+  | "ENTERPRISE";
 
 export type SidebarIconName =
   | "archive"
@@ -55,7 +62,20 @@ const link = (
 
 export function buildSidebarNavigation(
   tenantMode: TenantModeState,
+  commercialPlan: SidebarCommercialPlan = "BASIC",
 ): NavGroup[] {
+  void tenantMode;
+
+  const business = commercialPlan !== "BASIC";
+  const enterprise = commercialPlan === "ENTERPRISE";
+
+  function treasuryAllowed(view: string) {
+    const access = treasuryViewAccess(view);
+
+    return access === "basic" ||
+      (access === "business" && business) ||
+      (access === "enterprise" && enterprise);
+  }
   const groups: NavGroup[] = [
     {
       key: "dashboard",
@@ -129,10 +149,12 @@ export function buildSidebarNavigation(
       title: "Tesorería",
       icon: "wallet-cards",
       items: TREASURY_NAVIGATION.map((group) => ({
-        kind: "submenu",
+        kind: "submenu" as const,
         title: group.title,
-        items: group.items.map((item) => link(item.title, item.href)),
-      })),
+        items: group.items
+          .filter(item => treasuryAllowed(item.view))
+          .map(item => link(item.title, item.href)),
+      })).filter(group => group.items.length > 0),
     },
     {
       key: "inventory",
@@ -213,6 +235,8 @@ export function buildSidebarNavigation(
           true,
         ),
         link("Configuración", routes.facturacionConfiguration, "settings-2"),
+        link("Configuración SRI", routes.facturacionSriWizard, "receipt"),
+        link("Automatizaciones", routes.facturacionAutomations, "sparkles"),
         { kind: "submenu", title: "Integraciones", items: [
           link("Claves API", "/settings/integrations/api-keys"),
           link("Documentación API", "/settings/integrations/api-docs"),
@@ -229,5 +253,68 @@ export function buildSidebarNavigation(
     },
   ];
 
-  return groups;
+  const businessOnlyRoutes = new Set<string>([
+    routes.facturacionPurchasesSuppliers,
+    routes.facturacionInventoryPhysicalCount,
+    routes.facturacionInventoryAdjustments,
+    routes.facturacionInventoryTransfers,
+    routes.facturacionInventoryKardex,
+    routes.facturacionInventoryValuation,
+    routes.facturacionInventoryShippingGuides,
+    routes.facturacionInventoryVehicles,
+    routes.facturacionInventoryWarehouses,
+    ...SRI_PURCHASES_NAVIGATION.map(item => item.href),
+  ]);
+
+  function filterEntries(
+    entries: SidebarEntry[],
+    groupKey: string,
+  ): SidebarEntry[] {
+    const result: SidebarEntry[] = [];
+
+    for (const entry of entries) {
+      if (entry.kind === "submenu") {
+        if (!business && entry.title === "Compras") continue;
+
+        if (!business && entry.title === "Guías de remisión") {
+          continue;
+        }
+
+        if (!enterprise && entry.title === "Integraciones") {
+          continue;
+        }
+
+        const items = filterEntries(entry.items, groupKey);
+
+        if (items.length > 0) {
+          result.push({ ...entry, items });
+        }
+
+        continue;
+      }
+
+      if (!business && businessOnlyRoutes.has(entry.href)) {
+        continue;
+      }
+
+      if (
+        !enterprise &&
+        entry.href.startsWith("/settings/integrations/")
+      ) {
+        continue;
+      }
+
+      result.push(entry);
+    }
+
+    return result;
+  }
+
+  return groups
+    .filter(group => enterprise || group.key !== "accounting")
+    .map(group => ({
+      ...group,
+      items: filterEntries(group.items, group.key),
+    }))
+    .filter(group => group.items.length > 0);
 }

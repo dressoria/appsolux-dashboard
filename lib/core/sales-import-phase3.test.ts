@@ -146,11 +146,9 @@ test("parseImportDate rejects invalid input", async () => {
   assert.equal(parseImportDate(null), null);
 });
 
-test("parseImportDate handles DD/MM/YY with two-digit year", async () => {
+test("parseImportDate rejects two-digit years", async () => {
   const { parseImportDate } = await import("@/lib/core/sales-import-parsers");
-  const d = parseImportDate("15/06/26");
-  assert.ok(d instanceof Date);
-  assert.equal(d!.getFullYear(), 2026);
+  assert.equal(parseImportDate("15/06/26"), null);
 });
 
 test("parseImportDate handles date with time", async () => {
@@ -222,16 +220,16 @@ test("normalizeIdentificationType handles SRI codes", async () => {
 
 test("parseTaxRate handles historical rates (12% and 15%)", async () => {
   const { parseTaxRate } = await import("@/lib/core/sales-import-parsers");
-  assert.deepEqual(parseTaxRate("12"), { taxRate: 12, taxCategory: "IVA_12" });
-  assert.deepEqual(parseTaxRate("15"), { taxRate: 15, taxCategory: "IVA_15" });
-  assert.deepEqual(parseTaxRate("15%"), { taxRate: 15, taxCategory: "IVA_15" });
-  assert.deepEqual(parseTaxRate("0"), { taxRate: 0, taxCategory: "IVA_0" });
+  assert.deepEqual(parseTaxRate("12"), { taxRate: 12, taxCategory: "TAXABLE" });
+  assert.deepEqual(parseTaxRate("15"), { taxRate: 15, taxCategory: "TAXABLE" });
+  assert.deepEqual(parseTaxRate("15%"), { taxRate: 15, taxCategory: "TAXABLE" });
+  assert.deepEqual(parseTaxRate("0"), { taxRate: 0, taxCategory: "ZERO" });
 });
 
 test("parseTaxRate handles special categories", async () => {
   const { parseTaxRate } = await import("@/lib/core/sales-import-parsers");
-  assert.deepEqual(parseTaxRate("NO_OBJETO"), { taxRate: 0, taxCategory: "NO_OBJETO_DE_IMPUESTO" });
-  assert.deepEqual(parseTaxRate("exento"), { taxRate: 0, taxCategory: "EXENTO_DE_IVA" });
+  assert.deepEqual(parseTaxRate("NO_OBJETO"), { taxRate: 0, taxCategory: "NON_OBJECT" });
+  assert.deepEqual(parseTaxRate("exento"), { taxRate: 0, taxCategory: "EXEMPT" });
 });
 
 // ── XML Parser Tests ────────────────────────────────────────────────────────

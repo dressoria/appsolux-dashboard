@@ -172,7 +172,9 @@ it("PostgreSQL: operational catalogs, suppliers, prices, orders and draft notes 
   assert.equal((await call(`sales/orders/${order.data.id}`)).response.status, 200);
   assert.equal((await call(`sales/orders/${order.data.id}/confirm`, "POST", {})).response.status, 200);
   assert.equal((await call(`sales/orders/${order.data.id}/cancel`, "POST", {})).response.status, 200);
-  await db.sriDocument.update({ where: { id: documentId }, data: { status: "AUTHORIZED" } });
+  const sourceSale = await call("sales", "POST", { customerId, paymentMethod: "credit", paidAmount: 0, items: [{ productId, quantity: 1 }] });
+  assert.equal(sourceSale.response.status, 201);
+  await db.sriDocument.update({ where: { id: documentId }, data: { status: "AUTHORIZED", sourceId: String(sourceSale.data.id) } });
   const credit = await call("credit-notes", "POST", { sourceSriDocumentId: documentId, reason: "Test return", items, subtotal: 10, tax: 1.5, total: 11.5 }); assert.equal(credit.response.status, 201, JSON.stringify(credit.json));
   const debit = await call("debit-notes", "POST", { sourceSriDocumentId: documentId, reasons: [{ description: "Test interest", amount: 1, taxRate: 0, tax: 0, total: 1 }], tax: 0, total: 1 }); assert.equal(debit.response.status, 201, JSON.stringify(debit.json));
   assert.equal((await db.salesCreditNote.findUniqueOrThrow({ where: { id: String(credit.data.id) } })).status, "DRAFT");
@@ -185,9 +187,9 @@ it("PostgreSQL: treasury cash sessions, transfers and collections move balances 
   const cash = await call("treasury/cash", "POST", { name: `API cash ${runId}`, openingBalance: "0.00", openingDate: "2026-01-01" }); assert.equal(cash.response.status, 201, JSON.stringify(cash.json));
   const cashId = String(cash.data.id), bankId = String(bank.data.id);
   const bank2 = await call("treasury/banks", "POST", { name: `API bank2 ${runId}`, bankName: "Test bank", accountName: "Integration", openingBalance: "0.00", openingDate: "2026-01-01" }); assert.equal(bank2.response.status, 201);
-  assert.equal((await call("treasury/cash/sessions", "POST", { accountId: cashId, action: "open" })).response.status, 201);
+  const opened = await call("treasury/cash/sessions", "POST", { accountId: cashId, action: "open" }); assert.equal(opened.response.status, 201);
   const transferred = await call("treasury/transfers", "POST", { fromAccountId: bankId, toAccountId: String(bank2.data.id), amount: "10.00", requestKey: `transfer-${runId}` }); assert.equal(transferred.response.status, 201, JSON.stringify(transferred.json));
-  assert.equal((await call("treasury/cash/sessions", "POST", { accountId: cashId, action: "close", countedAmount: "0.00" })).response.status, 201);
+  assert.equal((await call("treasury/cash/sessions", "POST", { accountId: cashId, sessionId: opened.data.id, action: "close", countedAmount: "0.00" })).response.status, 201);
   const obligation = await db.treasuryObligation.create({ data: { tenantId, type: "RECEIVABLE", customerId, documentType: "OPENING_OBLIGATION", externalReference: `test-${runId}`, issueDate: new Date("2026-01-01"), dueDate: new Date("2026-12-31"), originalAmount: 10, paidAmount: 0, balance: 10, status: "OPEN", createdByUserId: owner.id } });
   const collected = await call(`treasury/receivables/${obligation.id}/collect`, "POST", { accountId: bankId, method: "transfer", requestKey: `collect-${runId}`, amount: "10.00" }); assert.equal(collected.response.status, 201, JSON.stringify(collected.json));
   assert.equal(Number((await db.treasuryObligation.findUniqueOrThrow({ where: { id: obligation.id } })).balance), 0);
@@ -214,7 +216,8 @@ it("PostgreSQL: resource edits, soft deletion, sales collection and warehouse ca
   assert.equal((await call(`sales/${sale.data.id}`)).response.status, 200);
   const bank = await db.treasuryAccount.findFirstOrThrow({ where: { tenantId, type: "BANK" } });
   const collection = await call(`sales/${sale.data.id}/payments`, "POST", { method: "transfer", amount: 5, treasuryAccountId: bank.id }); assert.equal(collection.response.status, 201, JSON.stringify(collection.json));
-  const blocked = await call(`sales/${sale.data.id}/cancel`, "POST", {}); assert.equal(blocked.response.status, 409, JSON.stringify(blocked.json));
+  const canceledPaid = await call(`sales/${sale.data.id}/cancel`, "POST", {}); assert.equal(canceledPaid.response.status, 200, JSON.stringify(canceledPaid.json));
+  assert.equal(Number((await db.saleRefundObligation.findUniqueOrThrow({ where: { saleId: String(sale.data.id) } })).collectedAmount), 5, "official cancellation records the pending real refund without simulating a payment");
   const unpaid = await call("sales", "POST", { customerId, paymentMethod: "credit", paidAmount: 0, items: [{ productId, quantity: 1 }] }); assert.equal(unpaid.response.status, 201);
   const canceled = await call(`sales/${unpaid.data.id}/cancel`, "POST", {}); assert.equal(canceled.response.status, 200, JSON.stringify(canceled.json));
   assert.equal((await db.lightweightSale.findUniqueOrThrow({ where: { id: String(unpaid.data.id) } })).status, "canceled");
@@ -227,7 +230,7 @@ it("PostgreSQL: SRI errors remain real validation failures; no simulated authori
   assert.equal((await call(`sri/documents/${documentId}/sign`, "POST", {})).response.status, 422);
   assert.equal((await call(`sri/documents/${documentId}/submit`, "POST", {})).response.status, 422);
   assert.equal((await call(`sri/documents/${documentId}/cancel`, "POST", { reasonCode: "EMISSION_ERROR" })).response.status, 422);
-  const sale = await db.lightweightSale.findFirstOrThrow({ where: { tenantId } });
+  const sale = await db.lightweightSale.findFirstOrThrow({ where: { tenantId, status: { not: "canceled" } } });
   await db.sriDocument.update({ where: { id: documentId }, data: { sourceId: sale.id } });
   const blocked = await call(`sales/${sale.id}/cancel`, "POST", {}); assert.equal(blocked.response.status, 422); assert.equal(blocked.error.code, "SRI_CANCELLATION_REQUIRED");
   assert.notEqual((await db.lightweightSale.findUniqueOrThrow({ where: { id: sale.id } })).status, "canceled");

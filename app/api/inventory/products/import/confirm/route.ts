@@ -1,30 +1,18 @@
-import { NextResponse } from "next/server";
-import { getCurrentUser } from "@/lib/auth/current-user";
-import { getCurrentTenant } from "@/lib/tenant/current-tenant";
-import {
-  confirmProductImport,
-  type ProductImportPreviewRow,
-} from "@/lib/core/product-import";
+import { withSupportAudit } from "@/lib/core/support-route-audit";
+import { importActor, importErrorResponse } from "@/lib/core/import-http";
+import { boundedJson } from "@/lib/core/tabular-file";
+import { parseImportMode } from "@/lib/core/import-export-contracts";
 
-export async function POST(request: Request) {
-  try {
-    const user = await getCurrentUser();
-    if (!user)
-      return NextResponse.json({ message: "Sesión requerida." }, { status: 401 });
-    const tenant = await getCurrentTenant(user);
-
-    const body = (await request.json()) as { rows?: ProductImportPreviewRow[] };
-    const submitted = body.rows;
-    if (!Array.isArray(submitted) || submitted.length === 0)
-      return NextResponse.json({ message: "No hay filas para importar." }, { status: 400 });
-
-    const result = await confirmProductImport(tenant.id, submitted, user.id);
-
-    return NextResponse.json({ ok: true, ...result });
-  } catch (error) {
-    return NextResponse.json(
-      { message: error instanceof Error ? error.message : "No se pudo importar." },
-      { status: 400 },
-    );
-  }
+import { confirmProductImport, type ProductImportPreviewRow } from "@/lib/core/product-import";
+async function POSTHandler(request: Request) {
+  try { const { user, tenant } = await importActor("products");
+    const body = await boundedJson(request), mode = parseImportMode(body.importMode);
+    if (!Array.isArray(body.rows) || !body.rows.length || body.rows.length > 2000) throw new Error("Envía entre 1 y 2000 filas.");
+    const rows = body.rows as ProductImportPreviewRow[];
+    if (body.overwriteBlanks !== undefined && typeof body.overwriteBlanks !== "boolean" || body.applyInitialStock !== undefined && typeof body.applyInitialStock !== "boolean") throw new Error("Opciones de importación inválidas.");
+    const result = await confirmProductImport(tenant.id, rows, user.id, mode, { overwriteBlanks: body.overwriteBlanks === true, applyInitialStock: body.applyInitialStock === true, supportSessionId: user.supportSession?.id, supportScopes: user.supportSession?.scope });
+    return Response.json({ ok: true, ...result });
+  } catch (error) { return importErrorResponse(error); }
 }
+
+export const POST = withSupportAudit(POSTHandler);

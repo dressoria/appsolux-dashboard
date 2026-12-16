@@ -31,5 +31,6 @@ export type AppsoluxUser = {
   email: string;
   role: AppsoluxUserRole;
   permissions?: AppsoluxPermission[];
+  supportSession?: { id: string; tenantId: string; scope: string[]; expiresAt: string };
   tenant: AppsoluxTenant | null;
 };

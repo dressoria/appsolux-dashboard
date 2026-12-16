@@ -124,8 +124,7 @@ export async function createProduct(tenantId: string, input: Record<string, unkn
   return db.lightweightProduct.create({ data: { tenantId, ...data } });
 }
 
-export async function updateProduct(tenantId: string, id: string, input: Record<string, unknown>) {
-  const db = getPrismaClient();
+export async function updateProduct(tenantId: string, id: string, input: Record<string, unknown>, db: Prisma.TransactionClient | ReturnType<typeof getPrismaClient> = getPrismaClient()) {
   const existing = await db.lightweightProduct.findFirst({ where: { id, tenantId } });
   if (!existing) throw new ProductInputError("Producto no encontrado.", "id", "PRODUCT_NOT_FOUND", 404);
   const data = await prepareProduct(tenantId, input, db, existing);

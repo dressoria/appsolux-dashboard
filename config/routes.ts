@@ -131,6 +131,8 @@ export const routes = {
   facturacionDebitNotes: "/facturacion/sales/debit-notes",
   facturacionDebitNotesNew: "/facturacion/sales/debit-notes/new",
   facturacionAi: "/facturacion/ai",
+  facturacionSriWizard: "/facturacion/sri/wizard",
+  facturacionAutomations: "/facturacion/automations",
 
   facturacionSettingsWarehouses: "/facturacion/settings/warehouses",
   facturacionSettingsCategories: "/facturacion/settings/categories",

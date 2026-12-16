@@ -78,7 +78,7 @@ export async function generateImportTemplate(): Promise<Buffer> {
       "PROD001",
       "15",
       "2",
-      "8.625",
+      "8.625000",
       "0",
       "",
       "Venta de ejemplo",

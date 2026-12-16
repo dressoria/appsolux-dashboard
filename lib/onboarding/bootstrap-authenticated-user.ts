@@ -7,7 +7,6 @@ import { getPrismaClient } from "@/lib/db/prisma";
 import type { TaxIdentificationType } from "@/lib/onboarding/ecuador-identification";
 import { normalizeEcuadorIdentification } from "@/lib/onboarding/ecuador-identification";
 import { canStartTrial } from "@/lib/core/billing-access-policy";
-import { TRIAL_DURATION_DAYS } from "@/lib/core/trial-config";
 
 export class OnboardingCompanyAlreadyRegisteredError extends Error {
   readonly code = "COMPANY_ALREADY_REGISTERED";
@@ -193,8 +192,9 @@ export async function bootstrapAuthenticatedUserTenant(
       },
     });
 
+    const trialStartedAt = new Date();
     const trialEndsAt = new Date(
-      Date.now() + TRIAL_DURATION_DAYS * 24 * 60 * 60 * 1000
+      trialStartedAt.getTime() + 7 * 86_400_000
     );
     await recordLegalAcceptance(tx, { proof: input.legalProof, userId: input.userId, tenantId: tenant.id, context: "ONBOARDING", technical: input.technicalEvidence, planCode: "TRIAL", operationReference: `onboarding:${tenant.id}` });
     const subscription = await tx.tenantSubscription.create({
@@ -203,13 +203,14 @@ export async function bootstrapAuthenticatedUserTenant(
         planId: trialPlan.id,
         status: "trialing",
         billingMode: "trial",
+        startedAt: trialStartedAt,
         trialEndsAt,
       },
     });
 
     await tx.user.update({
       where: { id: input.userId },
-      data: { trialConsumedAt: new Date() },
+      data: { trialConsumedAt: trialStartedAt },
     });
 
     await tx.auditLog.create({

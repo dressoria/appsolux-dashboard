@@ -25,6 +25,7 @@ import { BlobButton } from "@/components/ui/blob-button";
 import { InvoiceSellerSelect } from "./invoice-seller-select";
 import { SelectedInvoiceCustomer } from "./selected-invoice-customer";
 import { InvoiceJournalPanel } from "./invoice-journal-panel";
+import { QuickProductModal, type QuickProductResult } from "@/components/appsolux/products/quick-product-modal";
 import type { InvoiceSellerContext } from "@/types/invoice-ui";
 import styles from "./invoice-editor.module.css";
 import { EditableNumberInput } from "./editable-number-input";
@@ -221,6 +222,8 @@ export function InvoiceEditor({
   const [customerDropdownOpen, setCustomerDropdownOpen] = useState(false);
   const [productSearch, setProductSearch] = useState("");
   const [productDropdownOpen, setProductDropdownOpen] = useState(false);
+  const [quickProductOpen, setQuickProductOpen] = useState(false);
+  const [localProducts, setLocalProducts] = useState<Product[]>([]);
   const [lines, setLines] = useState<Line[]>(draftPayload?.lines ?? initialLines ?? []);
   const [priceTier, setPriceTier] = useState(draftPayload?.priceTier ?? "PVP1");
   const [paymentMethod, setPaymentMethod] = useState(draftPayload?.paymentMethod ?? initialPaymentMethod ?? "cash");
@@ -261,9 +264,13 @@ export function InvoiceEditor({
   const selectedIssuePoint = issuePoints.find((ip) => ip.id === issuePointId) ?? defaultIssuePoint;
   const filteredIssuePoints = issuePoints.filter((ip) => ip.establishmentId === establishmentId);
 
+  const allProducts = useMemo(
+    () => [...products, ...localProducts],
+    [products, localProducts],
+  );
   const productById = useMemo(
-    () => new Map(products.map((item) => [item.id, item])),
-    [products],
+    () => new Map(allProducts.map((item) => [item.id, item])),
+    [allProducts],
   );
 
   const stockByWarehouseProduct = useMemo(() => {
@@ -312,7 +319,7 @@ export function InvoiceEditor({
         .slice(0, 8)
     : [];
   const productMatches = productSearch.trim()
-    ? products
+    ? allProducts
         .filter((item) =>
           [
             item.primaryCode,
@@ -1228,7 +1235,7 @@ export function InvoiceEditor({
                   placeholder="Código principal, auxiliar, nombre o descripción"
                   aria-label="Buscar producto"
                 />
-                {productDropdownOpen && productMatches.length > 0 ? (
+                {productDropdownOpen && (productMatches.length > 0 || productSearch.trim()) ? (
                   <div className="absolute z-20 mt-1 w-full rounded-lg border bg-white shadow-lg">
                     {productMatches.map((item) => {
                       const stock = getStock(item.id);
@@ -1251,6 +1258,19 @@ export function InvoiceEditor({
                         </button>
                       );
                     })}
+                    {productSearch.trim() && (
+                      <button
+                        type="button"
+                        className="flex w-full items-center gap-2 border-t px-3 py-2 text-left text-sm font-medium text-[#1E52F1] hover:bg-blue-50"
+                        onClick={() => {
+                          setQuickProductOpen(true);
+                          setProductDropdownOpen(false);
+                        }}
+                      >
+                        <Plus className="h-4 w-4" />
+                        Crear nuevo producto
+                      </button>
+                    )}
                   </div>
                 ) : null}
               </div>
@@ -1474,6 +1494,32 @@ export function InvoiceEditor({
           onClose={handleMultiplePaymentCancel}
         />
       )}
+      <QuickProductModal
+        open={quickProductOpen}
+        onClose={() => setQuickProductOpen(false)}
+        initialSearch={productSearch}
+        warehouses={warehouses.map((w) => ({ id: w.id, name: w.name, isDefault: w.isDefault }))}
+        onProductCreated={(result: QuickProductResult) => {
+          const newProduct: Product = {
+            id: result.id,
+            name: result.name,
+            primaryCode: result.primaryCode,
+            auxiliaryCode: result.auxiliaryCode,
+            description: result.description,
+            price: String(result.price),
+            price2: result.price2 != null ? String(result.price2) : null,
+            price3: result.price3 != null ? String(result.price3) : null,
+            stock: result.stock,
+            taxRate: String(result.taxRate),
+            taxCategory: result.taxCategory,
+            cost: result.cost != null ? String(result.cost) : null,
+            trackInventory: result.trackInventory,
+            type: result.type,
+          };
+          setLocalProducts((prev) => [...prev, newProduct]);
+          addProduct(newProduct);
+        }}
+      />
     </div>
   );
 }

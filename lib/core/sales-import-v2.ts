@@ -1,18 +1,11 @@
 import "@/lib/security/server-only";
 
 import ExcelJS from "exceljs";
+import { readTabularFile } from "./tabular-file";
 import { Prisma } from "@prisma/client";
 
 import { getPrismaClient } from "@/lib/db/prisma";
-import {
-  parseMoney,
-  parseImportDate,
-  isValidSerieComprobante,
-  isValidAccessKey,
-  normalizeDocumentType,
-  normalizeIdentificationType,
-  parseTaxRate,
-} from "./sales-import-parsers";
+import { parseMoney, parseImportDate, isValidSerieComprobante, isValidAccessKey, normalizeDocumentType, normalizeIdentificationType, parseTaxRate } from "./sales-import-parsers";
 import { IMPORT_COLUMNS, type ImportColumnKey } from "./sales-import-template";
 import { createSale, type CreateSaleInput } from "./lightweight-pos";
 
@@ -83,54 +76,17 @@ type ParsedRow = {
 
 // ── File Reading ─────────────────────────────────────────────────────────────
 
-function parseCsvLine(line: string): string[] {
-  const output: string[] = [];
-  let value = "";
-  let quoted = false;
-  for (let i = 0; i < line.length; i++) {
-    const char = line[i];
-    if (char === '"' && line[i + 1] === '"') {
-      value += '"';
-      i++;
-    } else if (char === '"') {
-      quoted = !quoted;
-    } else if (char === "," && !quoted) {
-      output.push(value);
-      value = "";
-    } else {
-      value += char;
-    }
-  }
-  output.push(value);
-  return output;
-}
+
 
 export async function readImportFile(
   buffer: Buffer,
   fileName: string,
 ): Promise<ImportRawRow[]> {
-  let records: unknown[][];
-
-  if (fileName.toLowerCase().endsWith(".csv")) {
-    records = Buffer.from(buffer)
-      .toString("utf8")
-      .split(/\r?\n/)
-      .filter(Boolean)
-      .map((line) => parseCsvLine(line) as unknown[]);
-  } else {
-    const workbook = new ExcelJS.Workbook();
-    await workbook.xlsx.load(buffer as never);
-    const sheet = workbook.getWorksheet("VENTAS") ?? workbook.worksheets[0];
-    records = [];
-    sheet?.eachRow((row) =>
-      records.push((row.values as unknown[]).slice(1)),
-    );
-  }
-
+  const records = await readTabularFile(new File([new Uint8Array(buffer)], fileName), 2000);
   const rawHeaders = records.shift() ?? [];
-  const headers = (rawHeaders as unknown[]).map((h) =>
-    String(h ?? "").trim().toUpperCase().replace(/\s+/g, "_"),
-  );
+  const headers = rawHeaders.map(header => header.replace(/^\uFEFF/, "").trim().toUpperCase().replace(/\s+/g, "_"));
+  if (new Set(headers).size !== headers.length) throw new Error("Encabezados duplicados.");
+  if (headers.some(header => /^(id|tenant_?id|user_?id)$/i.test(header))) throw new Error("No se admiten identificadores internos.");
 
   return records.map((values) =>
     Object.fromEntries(
@@ -213,6 +169,7 @@ function parseRow(row: ImportRawRow, rowNum: number): { parsed: ParsedRow; error
       errors.push("TIPO_IMPUESTO es obligatorio cuando hay producto.");
     }
     tipoImpuesto = tiRaw || null;
+    if (tiRaw) try { parseTaxRate(tiRaw); } catch { errors.push("TIPO_IMPUESTO debe pertenecer al catálogo tributario de Facturom."); }
 
     cantidad = parseMoney(row.CANTIDAD);
     if (cantidad === null || cantidad <= 0) {
@@ -748,7 +705,7 @@ export async function confirmImportV2(
         if (msg.includes("Unique constraint")) {
           skipped++;
         } else {
-          errors.push({ serie, message: msg });
+          errors.push({ serie, message: "No se pudo guardar el documento. Revisa sus datos e inténtalo de nuevo." });
         }
       }
       continue;
@@ -787,7 +744,7 @@ export async function confirmImportV2(
       if (msg.includes("Unique constraint")) {
         skipped++;
       } else {
-        errors.push({ serie, message: msg });
+        errors.push({ serie, message: "No se pudo guardar el documento. Revisa sus datos e inténtalo de nuevo." });
       }
     }
   }

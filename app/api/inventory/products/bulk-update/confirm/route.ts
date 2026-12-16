@@ -1,3 +1,4 @@
+import { withSupportAudit } from "@/lib/core/support-route-audit";
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { getCurrentTenant } from "@/lib/tenant/current-tenant";
@@ -9,7 +10,7 @@ import {
 
 const VALID_TABS = new Set<BulkUpdateTab>(["datos", "precios", "stock"]);
 
-export async function POST(request: Request) {
+async function POSTHandler(request: Request) {
   try {
     const user = await getCurrentUser();
     if (!user)
@@ -42,3 +43,5 @@ export async function POST(request: Request) {
     );
   }
 }
+
+export const POST = withSupportAudit(POSTHandler);

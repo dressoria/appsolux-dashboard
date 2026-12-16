@@ -28,6 +28,14 @@ export type PlanLimitKey =
 export type PlanFeatures = Record<PlanFeatureKey, boolean | "manual" | "future">;
 export type PlanLimits = Record<PlanLimitKey, number>;
 
+// Representación numérica compatible con JSON y consumidores existentes.
+// La interfaz comercial debe mostrar este valor como "Ilimitado".
+export const UNLIMITED_PLAN_LIMIT = Number.MAX_SAFE_INTEGER;
+
+export function isUnlimitedPlanLimit(limit: number): boolean {
+  return limit === UNLIMITED_PLAN_LIMIT;
+}
+
 export type TenantPlanGateState = {
   planKey: PlanKey;
   planName: string;
@@ -64,11 +72,11 @@ export const defaultPlanDefinitions: Record<
     name: "Básico",
     description: "Todo lo necesario para facturar y controlar un pequeño negocio.",
     limits: {
-      products: 200,
-      customers: 20,
-      receipts: 20,
-      openOrders: 10,
-      activeCredits: 5,
+      products: UNLIMITED_PLAN_LIMIT,
+      customers: UNLIMITED_PLAN_LIMIT,
+      receipts: UNLIMITED_PLAN_LIMIT,
+      openOrders: UNLIMITED_PLAN_LIMIT,
+      activeCredits: UNLIMITED_PLAN_LIMIT,
       users: 1,
       warehouses: 1,
       issuePoints: 1,
@@ -87,17 +95,17 @@ export const defaultPlanDefinitions: Record<
   },
   trial: {
     key: "trial",
-    name: "Básico",
-    description: "Plan Básico completo durante el periodo de prueba.",
+    name: "Negocio",
+    description: "Acceso al plan Negocio durante 7 días de prueba.",
     limits: {
-      products: 200,
-      customers: 50,
-      receipts: 50,
-      openOrders: 20,
-      activeCredits: 10,
-      users: 1,
-      warehouses: 1,
-      issuePoints: 1,
+      products: UNLIMITED_PLAN_LIMIT,
+      customers: UNLIMITED_PLAN_LIMIT,
+      receipts: UNLIMITED_PLAN_LIMIT,
+      openOrders: UNLIMITED_PLAN_LIMIT,
+      activeCredits: UNLIMITED_PLAN_LIMIT,
+      users: 5,
+      warehouses: 3,
+      issuePoints: 3,
     },
     features: {
       basic_pos: true,
@@ -107,20 +115,20 @@ export const defaultPlanDefinitions: Record<
       basic_credit: true,
       dedicated_erp: false,
       sri: true,
-      advanced_reports: false,
+      advanced_reports: true,
       automations: false,
     },
   },
   pro: {
     key: "pro",
     name: "Negocio",
-    description: "Plan operativo con ERP dedicado y reportes avanzados.",
+    description: "Compras, inventario avanzado, cartera y reportes avanzados.",
     limits: {
-      products: 5000,
-      customers: 5000,
-      receipts: 10000,
-      openOrders: 1000,
-      activeCredits: 500,
+      products: UNLIMITED_PLAN_LIMIT,
+      customers: UNLIMITED_PLAN_LIMIT,
+      receipts: UNLIMITED_PLAN_LIMIT,
+      openOrders: UNLIMITED_PLAN_LIMIT,
+      activeCredits: UNLIMITED_PLAN_LIMIT,
       users: 5,
       warehouses: 3,
       issuePoints: 3,
@@ -142,14 +150,14 @@ export const defaultPlanDefinitions: Record<
     name: "Empresarial",
     description: "Gestión avanzada para equipos y operaciones más grandes.",
     limits: {
-      products: 100000,
-      customers: 100000,
-      receipts: 100000,
-      openOrders: 10000,
-      activeCredits: 10000,
-      users: 100,
-      warehouses: 50,
-      issuePoints: 50,
+      products: UNLIMITED_PLAN_LIMIT,
+      customers: UNLIMITED_PLAN_LIMIT,
+      receipts: UNLIMITED_PLAN_LIMIT,
+      openOrders: UNLIMITED_PLAN_LIMIT,
+      activeCredits: UNLIMITED_PLAN_LIMIT,
+      users: 20,
+      warehouses: 20,
+      issuePoints: 20,
     },
     features: {
       basic_pos: true,
@@ -166,7 +174,7 @@ export const defaultPlanDefinitions: Record<
 };
 
 export const basicOperationalLimits: PlanLimits = {
-  ...defaultPlanDefinitions.trial.limits,
+  ...defaultPlanDefinitions.free.limits,
 };
 
 function isPlanKey(value: string | null | undefined): value is PlanKey {
@@ -195,18 +203,25 @@ function readFeatures(value: unknown, fallback: PlanFeatures): PlanFeatures {
   } as PlanFeatures;
 }
 
-function readLimits(value: unknown, fallback: PlanLimits): PlanLimits {
-  if (!isRecord(value)) {
-    return fallback;
-  }
-
+function readLimits(
+  value: unknown,
+  fallback: PlanLimits,
+  preserveLegacyCapacity = false,
+): PlanLimits {
   const next = { ...fallback };
 
-  for (const key of Object.keys(next) as PlanLimitKey[]) {
-    const limit = value[key];
+  if (!isRecord(value)) return next;
 
-    if (typeof limit === "number" && Number.isFinite(limit) && limit >= 0) {
-      next[key] = limit;
+  for (const key of ["users", "warehouses", "issuePoints"] as const) {
+    const previous = value[key];
+
+    if (
+      preserveLegacyCapacity &&
+      typeof previous === "number" &&
+      Number.isSafeInteger(previous) &&
+      previous > next[key]
+    ) {
+      next[key] = previous;
     }
   }
 
@@ -233,10 +248,6 @@ export function getOperationalPlanLimits(input: {
   effectiveOperatingMode: "CORE" | "SHARED_ERP" | "DEDICATED_ERP";
   planLimits: PlanLimits;
 }) {
-  if (input.effectiveOperatingMode === "CORE") {
-    return basicOperationalLimits;
-  }
-
   return input.planLimits;
 }
 
@@ -275,18 +286,21 @@ export async function getTenantPlanState(
 
     if (subscription && isPlanKey(subscription.plan.key)) {
       planKey = subscription.plan.key;
-      planName = subscription.plan.name;
+      planName = defaultPlanDefinitions[planKey].name;
       status = subscription.status;
       trialEndsAt = subscription.trialEndsAt;
       currentPeriodEndsAt = subscription.currentPeriodEndsAt;
       limits = readLimits(
-        subscription.plan.limits,
-        defaultPlanDefinitions[planKey].limits
+        subscription.legacyCapacity,
+        defaultPlanDefinitions[planKey].limits,
+        planKey === "enterprise"
       );
-      features = readFeatures(
-        subscription.plan.features,
-        defaultPlanDefinitions[planKey].features
-      );
+      features = planKey === "trial"
+        ? { ...defaultPlanDefinitions.pro.features, dedicated_erp: false }
+        : readFeatures(
+            subscription.plan.features,
+            defaultPlanDefinitions[planKey].features
+          );
     } else {
       const tenant = await prisma.tenant.findUnique({
         where: { id: tenantId },
@@ -301,6 +315,10 @@ export async function getTenantPlanState(
       }
     }
   } catch {
+    status = "suspended";
+    subscription = null;
+    trialEndsAt = null;
+    currentPeriodEndsAt = null;
     planKey = fallbackPlanKey;
     planName = defaultPlanDefinitions[fallbackPlanKey].name;
     limits = defaultPlanDefinitions[fallbackPlanKey].limits;

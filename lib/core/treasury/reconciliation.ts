@@ -304,6 +304,18 @@ export async function confirmMatch(
   return financialTransaction(async (tx) => {
     const lineId = id(input.lineId),
       movementId = id(input.movementId);
+    const candidate = await tx.bankStatementLine.findFirst({
+      where: { id: lineId, tenantId: actor.tenantId },
+    });
+
+    if (!candidate) {
+      throw new TreasuryError("Línea no encontrada.", 404);
+    }
+
+    await lock(tx, "BankReconciliation", actor.tenantId, [
+      candidate.reconciliationId,
+    ]);
+
     await lock(tx, "BankStatementLine", actor.tenantId, [lineId]);
     const line = await tx.bankStatementLine.findFirst({
       where: { id: lineId, tenantId: actor.tenantId },
@@ -336,16 +348,32 @@ export async function confirmMatch(
         "El movimiento no coincide o ya fue conciliado.",
         409,
       );
-    await tx.treasuryMovement.update({
-      where: { id: movement.id },
+    const movementIds = group.length
+      ? group.map(member => member.id)
+      : [movement.id];
+
+    const updated = await tx.treasuryMovement.updateMany({
+      where: {
+        tenantId: actor.tenantId,
+        accountId: line.bankAccountId,
+        id: { in: movementIds },
+        status: "CONFIRMED",
+      },
       data: { status: "RECONCILED" },
     });
+
+    if (updated.count !== movementIds.length) {
+      throw new TreasuryError(
+        "Los movimientos cambiaron durante la conciliación.", 409
+      );
+    }
     const matched = await tx.bankStatementLine.update({
       where: { id: line.id },
       data: { status: "MATCHED", matchedMovementId: movement.id },
     });
     await audit(tx, actor, "statement_matched", "BankStatementLine", line.id, {
       movementId,
+      movementIds,
     });
     return matched;
   });
@@ -486,8 +514,71 @@ export async function unmatchStatement(actor: Actor, input: Record<string, unkno
     if (!["DRAFT", "IN_PROGRESS"].includes(line.reconciliation.status)) throw new TreasuryError("La conciliación histórica está cerrada.", 409);
     if (!line.matchedMovementId) return line;
     const previous = line.matchedMovementId;
+
+    await lock(tx, "TreasuryAccount", actor.tenantId, [
+      line.bankAccountId,
+    ]);
+
+    const movement = await tx.treasuryMovement.findFirst({
+      where: {
+        id: previous,
+        tenantId: actor.tenantId,
+        accountId: line.bankAccountId,
+        status: "RECONCILED",
+      },
+    });
+
+    if (!movement) {
+      throw new TreasuryError(
+        "El movimiento conciliado no está disponible.", 409
+      );
+    }
+
+    const group = movement.transferGroupId
+      ? await tx.treasuryMovement.findMany({
+          where: {
+            tenantId: actor.tenantId,
+            accountId: line.bankAccountId,
+            transferGroupId: movement.transferGroupId,
+            direction: movement.direction,
+            status: "RECONCILED",
+          },
+          include: { statementLine: true },
+        })
+      : [];
+
+    if (group.some(member =>
+      member.statementLine && member.statementLine.id !== line.id
+    )) {
+      throw new TreasuryError(
+        "El grupo contiene otra conciliación vinculada.", 409
+      );
+    }
+
+    const movementIds = group.length
+      ? group.map(member => member.id)
+      : [movement.id];
+
+    await lock(tx, "TreasuryMovement", actor.tenantId, movementIds);
+
+    const restored = await tx.treasuryMovement.updateMany({
+      where: {
+        tenantId: actor.tenantId,
+        accountId: line.bankAccountId,
+        id: { in: movementIds },
+        status: "RECONCILED",
+      },
+      data: { status: "CONFIRMED" },
+    });
+
+    if (restored.count !== movementIds.length) {
+      throw new TreasuryError(
+        "No se pudo restaurar el grupo bancario.", 409
+      );
+    }
+
     const result = await tx.bankStatementLine.update({ where: { id: lineId, tenantId: actor.tenantId }, data: { matchedMovementId: null, status: "UNMATCHED" } });
-    await audit(tx, actor, "statement_unmatched", "BankStatementLine", lineId, { previousMovementId: previous, reason });
+    await audit(tx, actor, "statement_unmatched", "BankStatementLine", lineId, { previousMovementId: previous, movementIds, reason });
     return result;
   });
 }

@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 
-import { ModuleGateLayout } from "@/components/appsolux/billing/module-gate-layout";
 import { requireDashboardSession } from "@/lib/core/require-dashboard-session";
 
 export default async function TreasuryLayout({
@@ -8,11 +7,7 @@ export default async function TreasuryLayout({
 }: {
   children: ReactNode;
 }) {
-  const { tenant } = await requireDashboardSession();
+  await requireDashboardSession();
 
-  return (
-    <ModuleGateLayout moduleKey="treasury" tenantId={tenant.id}>
-      {children}
-    </ModuleGateLayout>
-  );
+  return <>{children}</>;
 }

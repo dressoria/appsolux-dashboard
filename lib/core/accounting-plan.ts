@@ -56,7 +56,7 @@ export async function updatePlanStatus(
         data: { status: "ARCHIVED" },
       }),
       prisma.accountingPlan.update({
-        where: { id: planId },
+        where: { id: planId, tenantId },
         data: { status },
       }),
     ]);
@@ -64,7 +64,7 @@ export async function updatePlanStatus(
   }
 
   return prisma.accountingPlan.update({
-    where: { id: planId },
+    where: { id: planId, tenantId },
     data: { status },
   });
 }

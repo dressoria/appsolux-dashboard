@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { mock } from "node:test";
+import { resolve } from "node:path";
 import { PrismaClient } from "@prisma/client";
 import { normalizeProductInput, parseProductTax, productPriceCalculation, productTaxLabel, productTaxValue } from "./inventory-product-input";
 import { productErrorResponse } from "./inventory-product-errors";
@@ -11,6 +12,7 @@ import ExcelJS from "exceljs";
 
 const tenantId = "test-inventory-tenant";
 let products: Record<string, unknown>[] = [];
+const balances: Record<string, unknown>[] = [];
 let warehouses = [{ id: "warehouse-test", tenantId, name: "Principal", code: "MAIN", active: true, isDefault: true }];
 const calls: { model: string; data: Record<string, unknown> }[] = [];
 function matches(record: Record<string, unknown>, where: Record<string, unknown>): boolean {
@@ -29,7 +31,12 @@ const catalog = (rows: Record<string, unknown>[]) => ({
   findMany: async ({ where }: { where: Record<string, unknown> }) => rows.filter((row) => matches(row, where)),
 });
 const db: Record<string, unknown> & { $transaction: <T>(operation: (client: typeof db) => Promise<T>) => Promise<T> } = {
+  tenant: { findUnique: async () => ({ status: "active" }) },
+  tenantSubscription: { findFirst: async () => ({ status: "active", plan: { key: "enterprise", name: "Test", limits: { products: 10000 }, features: {} } }) },
+  auditLog: { create: async () => ({}) },
+  $queryRaw: async () => [],
   lightweightProduct: {
+    findFirstOrThrow: async ({ where }: { where: Record<string, unknown> }) => { const p = products.find(row => matches(row, where)); assert.ok(p); return p; },
     count: async ({ where }: { where: Record<string, unknown> }) => products.filter((row) => matches(row, where)).length,
     findFirst: async ({ where }: { where: Record<string, unknown> }) => products.find((row) => matches(row, where)) ?? null,
     findMany: async ({ where }: { where: Record<string, unknown> }) => products.filter((row) => matches(row, where)),
@@ -50,8 +57,8 @@ const db: Record<string, unknown> & { $transaction: <T>(operation: (client: type
   inventoryUnit: catalog([{ id: "unit-test", tenantId, name: "SIN UNIDAD", code: "UNIT" }]),
   inventoryWarehouse: { findFirst: async ({ where }: { where: Record<string, unknown> }) => warehouses.find((w) => matches(w, where)) ?? null, findMany: async () => warehouses },
   accountingAccount: catalog([]),
-  inventoryStockBalance: { create: async ({ data }: { data: Record<string, unknown> }) => { calls.push({ model: "balance", data }); } },
-  inventoryMovement: { create: async ({ data }: { data: Record<string, unknown> }) => { calls.push({ model: "movement", data }); } },
+  inventoryStockBalance: { findUnique: async () => null, upsert: async ({ create }: { create: Record<string, unknown> }) => { balances.push(create); calls.push({ model: "balance", data: create }); }, aggregate: async ({ where }: { where: Record<string, unknown> }) => ({ _sum: { quantity: new (await import("@prisma/client")).Prisma.Decimal(balances.filter(b => matches(b, where)).reduce((n,b) => n + Number(b.quantity), 0)) } }) },
+  inventoryMovement: { findFirst: async () => null, create: async ({ data }: { data: Record<string, unknown> }) => { calls.push({ model: "movement", data }); } },
   productPriceChange: { create: async ({ data }: { data: Record<string, unknown> }) => { calls.push({ model: "priceChange", data }); } },
   $transaction: async <T>(operation: (client: typeof db) => Promise<T>): Promise<T> => {
     const snapshot = products.map((p) => ({ ...p })); const callCount = calls.length;
@@ -61,7 +68,12 @@ const db: Record<string, unknown> & { $transaction: <T>(operation: (client: type
 process.env.DATABASE_URL ||= "postgresql://test.invalid/inventory";
 (globalThis as unknown as { prisma: PrismaClient }).prisma = db as unknown as PrismaClient;
 
-test.beforeEach(() => { products = []; calls.length = 0; warehouses = [{ id: "warehouse-test", tenantId, name: "Principal", code: "MAIN", active: true, isDefault: true }]; });
+test.before(async () => {
+ mock.module("next/headers", { namedExports: { cookies: async () => ({ get: () => undefined }) } });
+ mock.module(resolve("lib/core/tenant-operational-access.ts"), { namedExports: { requireTenantOperationalAccess: async () => undefined } });
+ mock.module(resolve("lib/core/plans.ts"), { namedExports: { getLimit: async () => 10000 } });
+});
+test.beforeEach(() => { balances.length = 0; products = []; calls.length = 0; warehouses = [{ id: "warehouse-test", tenantId, name: "Principal", code: "MAIN", active: true, isDefault: true }]; });
 
 test("A–C: three consecutive minimal products persist with blank optional codes", async () => {
   for (let i = 1; i <= 3; i++) await createProduct(tenantId, { name: ` Producto ${i} `, primaryCode: "  ", barcode: "", price: "" });
@@ -132,10 +144,16 @@ test("V/W: gains and zero-cost margin; net PVP receives IVA once", () => {
   assert.equal(productPriceCalculation(10, 0, 0).margin, 0);
 });
 
-test("AH: downloadable XLSX is real, contains all 19 columns and tax documentation", async () => {
+test("catalog price preview rounds half cents consistently with invoice currency", () => {
+  assert.equal(productPriceCalculation(12.50, 0, 15).withTax.toFixed(2), "14.38");
+  assert.equal(productPriceCalculation(6.09, 0, 15).withTax.toFixed(2), "7.00");
+  assert.equal(productPriceCalculation(0.10, 0, 15).withTax.toFixed(2), "0.12");
+  assert.equal(productPriceCalculation(100.03, 0, 15).withTax.toFixed(2), "115.03");
+});
+test("AH: downloadable XLSX is real, contains all 20 columns and tax documentation", async () => {
   const buffer = await productImportTemplate(); assert.equal(Buffer.from(buffer).subarray(0,2).toString(), "PK");
   const book = new ExcelJS.Workbook(); await book.xlsx.load(buffer);
-  assert.equal(book.worksheets[0].getRow(1).cellCount, 19); assert.ok(book.getWorksheet("Instrucciones"));
+  assert.equal(book.worksheets[0].getRow(1).cellCount, 20); assert.ok(book.getWorksheet("Instrucciones"));
   assert.ok(book.worksheets[0].getCell("P2").dataValidation.formulae?.[0].includes("EXEMPT"));
 });
 test("CSV preserves leading zero codes and quoted commas; XLSX round-trip", async () => {
@@ -161,7 +179,7 @@ test("AJ/AK: invalid IVA, negative price, unknown catalogs and in-file duplicate
   assert.equal(result.duplicates.length, 2); assert.equal(products.length, 0);
 });
 test("AL: confirm saves all prices, tax category, unit/warehouse, opening balance and movement", async () => {
-  const result = await confirmImport(tenantId, [{ nombre: "Importado", iva: "NO_OBJETO", unidad: "UNIT", bodega: "MAIN", pvp_tarjeta: 7.25, stock_inicial: 3 }], "test-user");
+  const result = await confirmImport(tenantId, [{ nombre: "Importado", iva: "NO_OBJETO", unidad: "UNIT", bodega: "MAIN", pvp_tarjeta: 7.25, stock_inicial: 3 }], "test-user", { applyInitialStock: true });
   assert.equal(result.created, 1); assert.equal(products[0].taxCategory, "NON_OBJECT"); assert.equal(products[0].price4, 7.25);
   assert.equal(products[0].unitId, "unit-test"); assert.equal(products[0].stock, 3);
   assert.equal(calls.filter((c) => c.model === "movement").length, 1); assert.equal(calls.filter((c) => c.model === "balance").length, 1);
@@ -170,7 +188,7 @@ test("confirm revalidates tampered rows and preview/confirm duplicate races atom
   await assert.rejects(confirmImport(tenantId, [{ nombre: "Bad", pvp_publico: -1 }], "test-user")); assert.equal(products.length, 0);
   await previewImport(tenantId, [{ nombre: "One", codigo: "RACE" }]);
   await createProduct(tenantId, { name: "Concurrent", primaryCode: "RACE" });
-  await assert.rejects(confirmImport(tenantId, [{ nombre: "One", codigo: "RACE" }], "test-user")); assert.equal(products.length, 1);
+  const replay = await confirmImport(tenantId, [{ nombre: "One", codigo: "RACE" }], "test-user"); assert.equal(replay.created, 0); assert.equal(products.length, 1);
 });
 test("bulk pricing filters tenant, previews card prices and logs actual changes; stale preview rejected", async () => {
   const p = await createProduct(tenantId, { name: "Bulk", price4: 10 });
@@ -189,7 +207,7 @@ test("bulk invalid channel/value and negative confirmation fail before writes", 
 
 test("POST/PATCH HTTP contract: three creates, duplicate 409, invalid 400, update 200", async (context) => {
   const { resolve } = await import("node:path");
-  context.mock.module(resolve("lib/auth/current-user.ts"), { namedExports: { getCurrentUser: async () => ({ id: "test-user", tenant: { id: tenantId } }) } });
+  context.mock.module(resolve("lib/auth/current-user.ts"), { namedExports: { getCurrentUser: async () => ({ id: "test-user", role: "owner", tenant: { id: tenantId } }) } });
   context.mock.module(resolve("lib/tenant/current-tenant.ts"), { namedExports: { getCurrentTenant: async () => ({ id: tenantId }) } });
   const { NextRequest } = await import("next/server");
   const { POST } = await import("../../app/api/inventory/products/route");

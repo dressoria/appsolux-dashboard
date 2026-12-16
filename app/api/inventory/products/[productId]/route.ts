@@ -1,3 +1,4 @@
+import { withSupportAudit } from "@/lib/core/support-route-audit";
 import { productErrorResponse } from "@/lib/core/inventory-product-errors";
 import { ProductInputError } from "@/lib/core/inventory-product-input";
 import { NextRequest, NextResponse } from "next/server";
@@ -5,7 +6,7 @@ import { getCurrentUser } from "@/lib/auth/current-user";
 import { getCurrentTenant } from "@/lib/tenant/current-tenant";
 import { getProductById, updateProduct } from "@/lib/core/inventory-products";
 
-export async function GET(
+async function GETHandler(
   _req: NextRequest,
   { params }: { params: Promise<{ productId: string }> },
 ) {
@@ -19,7 +20,7 @@ export async function GET(
   return NextResponse.json(product);
 }
 
-export async function PATCH(
+async function PATCHHandler(
   req: NextRequest,
   { params }: { params: Promise<{ productId: string }> },
 ) {
@@ -38,3 +39,6 @@ export async function PATCH(
     return NextResponse.json(result.body, { status: result.status });
   }
 }
+
+export const GET = withSupportAudit(GETHandler);
+export const PATCH = withSupportAudit(PATCHHandler);

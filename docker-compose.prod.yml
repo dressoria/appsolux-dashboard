@@ -3,6 +3,10 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY:?Configure Clerk publishable key}
+        NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:?Configure application origin}
+        APPSOLUX_AUTH_PROVIDER: ${APPSOLUX_AUTH_PROVIDER:-clerk}
     container_name: app-bionvers-dashboard
     restart: unless-stopped
     env_file:

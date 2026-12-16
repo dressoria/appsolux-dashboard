@@ -27,6 +27,17 @@ export type CommercialComparisonKey =
   | "reportsEnterprise"
   | "users"
   | "issuePoints"
+  | "debitNotes"
+  | "quotations"
+  | "excelImportExport"
+  | "cashClosing"
+  | "shippingGuides"
+  | "withholdings"
+  | "purchaseSettlements"
+  | "purchaseSriSync"
+  | "salesSriSync"
+  | "advancedTreasury"
+  | "apiIntegrations"
   | "support";
 
 type CommercialPlan = {
@@ -63,17 +74,28 @@ export const commercialPlans = [
       "Reportes básicos",
       "1 usuario",
       "1 punto de emisión",
-      "Hasta 200 productos",
+      "Productos y clientes ilimitados",
     ],
     comparison: {
+      debitNotes: true,
+      quotations: true,
+      excelImportExport: true,
+      cashClosing: true,
+      shippingGuides: false,
+      withholdings: false,
+      purchaseSettlements: false,
+      purchaseSriSync: false,
+      salesSriSync: false,
+      advancedTreasury: false,
+      apiIntegrations: false,
       electronicBilling: true,
       invoices: "Ilimitadas",
       xmlRide: true,
       creditNotes: true,
       pos: true,
       cashRegister: "Básico",
-      customers: true,
-      products: "Hasta 200",
+      customers: "Ilimitados",
+      products: "Ilimitados",
       servicesCombos: true,
       purchases: false,
       suppliers: false,
@@ -115,17 +137,30 @@ export const commercialPlans = [
       "Reportes comerciales avanzados",
       "Hasta 5 usuarios",
       "Hasta 3 puntos de emisión",
-      "Hasta 5.000 productos",
+      "Sincronización de compras SRI",
+      "Retenciones y liquidaciones de compra",
+      "Productos y clientes ilimitados",
     ],
     comparison: {
+      debitNotes: true,
+      quotations: true,
+      excelImportExport: true,
+      cashClosing: true,
+      shippingGuides: true,
+      withholdings: true,
+      purchaseSettlements: true,
+      purchaseSriSync: true,
+      salesSriSync: false,
+      advancedTreasury: false,
+      apiIntegrations: false,
       electronicBilling: true,
       invoices: "Ilimitadas",
       xmlRide: true,
       creditNotes: true,
       pos: true,
       cashRegister: "Avanzado",
-      customers: true,
-      products: "Hasta 5.000",
+      customers: "Ilimitados",
+      products: "Ilimitados",
       servicesCombos: true,
       purchases: true,
       suppliers: true,
@@ -164,25 +199,39 @@ export const commercialPlans = [
       "Tesorería avanzada",
       "Reportes financieros y gerenciales",
       "Gestión avanzada de usuarios y permisos",
-      "Hasta 100 usuarios",
-      "Hasta 50 puntos de emisión",
-      "Hasta 100.000 productos",
+      "Hasta 20 usuarios",
+      "Hasta 20 puntos de emisión",
+      "Hasta 20 bodegas",
+      "Sincronización de ventas SRI",
+      "API de integraciones",
+      "Productos y clientes ilimitados",
     ],
     comparison: {
+      debitNotes: true,
+      quotations: true,
+      excelImportExport: true,
+      cashClosing: true,
+      shippingGuides: true,
+      withholdings: true,
+      purchaseSettlements: true,
+      purchaseSriSync: true,
+      salesSriSync: true,
+      advancedTreasury: true,
+      apiIntegrations: true,
       electronicBilling: true,
       invoices: "Ilimitadas",
       xmlRide: true,
       creditNotes: true,
       pos: true,
       cashRegister: "Avanzado",
-      customers: true,
-      products: "Hasta 100.000",
+      customers: "Ilimitados",
+      products: "Ilimitados",
       servicesCombos: true,
       purchases: "Avanzadas",
       suppliers: true,
       inventoryBasic: true,
       inventoryAdvanced: true,
-      warehouses: "Hasta 50",
+      warehouses: "Hasta 20",
       movementsTransfers: true,
       receivables: true,
       payables: true,
@@ -192,8 +241,8 @@ export const commercialPlans = [
       reportsBasic: true,
       reportsAdvanced: true,
       reportsEnterprise: true,
-      users: "Hasta 100",
-      issuePoints: "Hasta 50",
+      users: "Hasta 20",
+      issuePoints: "Hasta 20",
       support: "Prioritario",
     },
   },
@@ -212,6 +261,7 @@ export const commercialComparisonCategories: readonly ComparisonCategory[] = [
       { key: "invoices", label: "Documentos electrónicos" },
       { key: "xmlRide", label: "XML y representación RIDE" },
       { key: "creditNotes", label: "Notas de crédito" },
+      { key: "debitNotes", label: "Notas de débito" },
     ],
   },
   {
@@ -219,6 +269,8 @@ export const commercialComparisonCategories: readonly ComparisonCategory[] = [
     rows: [
       { key: "pos", label: "Punto de venta" },
       { key: "cashRegister", label: "Caja y cobros" },
+      { key: "cashClosing", label: "Cierres de caja" },
+      { key: "quotations", label: "Proformas y cotizaciones" },
     ],
   },
   {
@@ -227,6 +279,7 @@ export const commercialComparisonCategories: readonly ComparisonCategory[] = [
       { key: "customers", label: "Gestión de clientes" },
       { key: "products", label: "Productos" },
       { key: "servicesCombos", label: "Servicios y combos" },
+      { key: "excelImportExport", label: "Importación y exportación Excel" },
     ],
   },
   {
@@ -234,6 +287,9 @@ export const commercialComparisonCategories: readonly ComparisonCategory[] = [
     rows: [
       { key: "purchases", label: "Gestión de compras" },
       { key: "suppliers", label: "Proveedores" },
+      { key: "withholdings", label: "Retenciones" },
+      { key: "purchaseSettlements", label: "Liquidaciones de compra" },
+      { key: "purchaseSriSync", label: "Sincronización de compras SRI" },
     ],
   },
   {
@@ -243,6 +299,7 @@ export const commercialComparisonCategories: readonly ComparisonCategory[] = [
       { key: "inventoryAdvanced", label: "Inventario avanzado y Kardex" },
       { key: "warehouses", label: "Bodegas" },
       { key: "movementsTransfers", label: "Movimientos y transferencias" },
+      { key: "shippingGuides", label: "Guías de remisión" },
     ],
   },
   {
@@ -250,6 +307,7 @@ export const commercialComparisonCategories: readonly ComparisonCategory[] = [
     rows: [
       { key: "receivables", label: "Cuentas por cobrar" },
       { key: "payables", label: "Cuentas por pagar" },
+      { key: "advancedTreasury", label: "Bancos y tesorería avanzada" },
     ],
   },
   {
@@ -266,6 +324,8 @@ export const commercialComparisonCategories: readonly ComparisonCategory[] = [
       { key: "reportsBasic", label: "Reportes básicos" },
       { key: "reportsAdvanced", label: "Reportes comerciales avanzados" },
       { key: "reportsEnterprise", label: "Reportes empresariales" },
+      { key: "salesSriSync", label: "Sincronización de ventas SRI" },
+      { key: "apiIntegrations", label: "API de integraciones" },
     ],
   },
   {
@@ -283,7 +343,7 @@ export const commercialComparisonRows = commercialComparisonCategories.flatMap(
 );
 
 export function getCommercialPlanByInternalKey(planKey: string | null | undefined) {
-  const normalizedKey = planKey === "trial" ? "free" : planKey;
+  const normalizedKey = planKey === "trial" ? "pro" : planKey;
   return commercialPlans.find((plan) => plan.planKey === normalizedKey) ?? commercialPlans[0];
 }
 

@@ -362,7 +362,7 @@ export function SriCredentialsSection() {
         </CardHeader>
         <CardContent>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {SRI_CONFIGURATION_NAVIGATION.filter((i) => i.href !== "/facturacion/configuration").map((item) => (
+            {SRI_CONFIGURATION_NAVIGATION.filter((i) => i.href as string !== "/facturacion/configuration").map((item) => (
               <Link
                 key={item.href}
                 href={item.href}

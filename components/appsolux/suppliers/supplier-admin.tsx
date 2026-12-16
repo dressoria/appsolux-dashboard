@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { MasterImport } from "@/components/appsolux/people/master-import";
 import {
   Eye,
   FileSpreadsheet,
@@ -99,6 +100,7 @@ export function SupplierAdmin({
           </Link>
         </Button>
       </header>
+      <MasterImport module="suppliers" />
 
       <div className="flex flex-wrap gap-2">
         <Button asChild variant="outline">
@@ -113,6 +115,7 @@ export function SupplierAdmin({
             Excel
           </a>
         </Button>
+        <Button asChild variant="outline"><a download href={`/api/basic/suppliers/export?format=csv&${exportQuery}`}>CSV importable</a></Button>
       </div>
 
       <section className="grid gap-2 rounded-xl border border-[#E4E9F0] bg-white p-3 md:grid-cols-5">

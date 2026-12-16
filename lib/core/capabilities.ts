@@ -13,6 +13,8 @@ export type ModuleKey =
   | "advanced_inventory"
   | "accounting"
   | "treasury"
+  | "advanced_treasury"
+  | "api_integrations"
   | "advanced_reports";
 
 type ModuleGate = {
@@ -72,10 +74,22 @@ const MODULE_GATES: Record<ModuleKey, ModuleGate> = {
     minimumPlan: "ENTERPRISE",
   },
   treasury: {
-    name: "Tesorería",
+    name: "Cartera",
     description:
-      "Cuentas por cobrar, cuentas por pagar, gestión de bancos, tarjetas y flujo de caja.",
+      "Cuentas por cobrar y cuentas por pagar.",
     minimumPlan: "PLUS",
+  },
+  advanced_treasury: {
+    name: "Tesorería avanzada",
+    description:
+      "Gestión de bancos, conciliaciones, tarjetas y flujo financiero.",
+    minimumPlan: "ENTERPRISE",
+  },
+  api_integrations: {
+    name: "API de integraciones",
+    description:
+      "Integraciones externas mediante la API de Facturom.",
+    minimumPlan: "ENTERPRISE",
   },
   advanced_reports: {
     name: "Reportes avanzados",

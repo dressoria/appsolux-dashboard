@@ -1,7 +1,11 @@
 import "@/lib/security/server-only";
 
 import { getPrismaClient } from "@/lib/db/prisma";
-import { getTenantPlanState, type PlanLimitKey } from "./plans";
+import {
+  getTenantPlanState,
+  isUnlimitedPlanLimit,
+  type PlanLimitKey,
+} from "./plans";
 
 export type LimitCheckResult =
   | { allowed: true; current: number; limit: number }
@@ -35,7 +39,7 @@ async function countUsage(
       });
     case "users":
       return prisma.membership.count({
-        where: { tenantId, status: "active" },
+        where: { tenantId, status: { in: ["active", "invited"] } },
       });
     case "warehouses":
       return prisma.inventoryWarehouse.count({
@@ -59,11 +63,15 @@ export async function checkPlanLimit(
   limitKey: PlanLimitKey,
   adding: number = 1,
 ): Promise<LimitCheckResult> {
+  if (!Number.isSafeInteger(adding) || adding < 1) {
+    throw new Error("Cantidad de capacidad inválida.");
+  }
+
   const plan = await getTenantPlanState(tenantId);
   const limit = plan.limits[limitKey];
   const current = await countUsage(tenantId, limitKey);
 
-  if (current + adding <= limit) {
+  if (isUnlimitedPlanLimit(limit) || current + adding <= limit) {
     return { allowed: true, current, limit };
   }
 

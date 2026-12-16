@@ -51,7 +51,7 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
             {isTrial ? `Estás probando Facturom ${plan.displayName}` : isSuspended ? "Tu prueba gratuita terminó" : `Plan ${plan.displayName}`}
           </h1>
           <p className="max-w-2xl text-muted-foreground">
-            {isTrial ? `Disfruta el plan Básico completo. Te quedan ${trialDays} ${trialDays === 1 ? "día" : "días"}.` : isSuspended ? "Tus datos siguen seguros y disponibles en modo lectura. Elige un plan para continuar facturando." : "Consulta lo que incluye tu plan y elige el ciclo de pago que mejor se adapte a tu negocio."}
+            {isTrial ? `Disfruta el plan Negocio completo. Te quedan ${trialDays} ${trialDays === 1 ? "día" : "días"}.` : isSuspended ? "Tus datos siguen seguros y disponibles en modo lectura. Elige un plan para continuar facturando." : "Consulta lo que incluye tu plan y elige el ciclo de pago que mejor se adapte a tu negocio."}
           </p>
         </header>
 

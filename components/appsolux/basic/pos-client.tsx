@@ -24,6 +24,7 @@ import { cn } from "@/lib/utils";
 import { BillingWarehouseSelector } from "@/components/appsolux/billing/billing-warehouse-selector";
 import { SimpleReceipt } from "@/components/appsolux/basic/simple-receipt";
 import { SaleStatusBadge } from "@/components/appsolux/basic/sales-ui";
+import { QuickProductModal, type QuickProductResult } from "@/components/appsolux/products/quick-product-modal";
 import {
   PaymentModal,
   MultiplePaymentModal,
@@ -81,6 +82,8 @@ type Product = {
   description?: string | null;
   taxRate: string;
   warehouseStock?: Record<string, number>;
+  trackInventory?: boolean;
+  type?: string;
 };
 
 type Customer = {
@@ -229,6 +232,8 @@ export function BasicPosClient({
   const [paidAmount, setPaidAmount] = useState("");
   const paidAmountManual = useRef(false);
   const [search, setSearch] = useState("");
+  const [quickProductOpen, setQuickProductOpen] = useState(false);
+  const [localProducts, setLocalProducts] = useState<Product[]>([]);
   const [lastSale, setLastSale] = useState<SaleResponse | null>(null);
   const [lastOutput, setLastOutput] = useState<SaleOutputResult | null>(null);
   const [error, setError] = useState("");
@@ -440,10 +445,11 @@ export function BasicPosClient({
   );
 
   // ── Derived values ─────────────────────────────────────────────────────────
-  const displayProducts = useServerPagination ? serverProducts : products;
+  const allProducts = [...(useServerPagination ? serverProducts : products), ...localProducts];
+  const displayProducts = allProducts;
   const filteredProducts = useServerPagination
-    ? serverProducts
-    : products.filter((p) => {
+    ? [...serverProducts, ...localProducts]
+    : allProducts.filter((p) => {
         const term = search.trim().toLowerCase();
         if (!term) return true;
         return p.name.toLowerCase().includes(term) ||
@@ -471,6 +477,7 @@ export function BasicPosClient({
   const cartItemMap = new Map(cart.map((item) => [item.productId, item]));
 
   function getAvailableStock(product: Product) {
+    if (product.type === "SERVICE" || product.trackInventory === false) return Number.MAX_SAFE_INTEGER;
     if (engine !== "SHARED_ERP") return product.stock;
     if (!selectedWarehouse) return product.stock;
     return Math.max(0, product.warehouseStock?.[selectedWarehouse] ?? 0);
@@ -1009,6 +1016,17 @@ export function BasicPosClient({
             <p className="text-sm text-slate-500">{productLoading ? "Cargando productos..." : "No hay productos disponibles."}</p>
           )}
 
+          {search.trim() && (
+            <button
+              type="button"
+              onClick={() => setQuickProductOpen(true)}
+              className="flex w-full items-center justify-center gap-2 rounded-xl border-2 border-dashed border-[#1E52F1]/30 py-3 text-sm font-medium text-[#1E52F1] transition hover:border-[#1E52F1] hover:bg-blue-50"
+            >
+              <Plus className="h-4 w-4" />
+              Crear nuevo producto
+            </button>
+          )}
+
           {useServerPagination && productTotalPages > 1 && (
             <div className="flex items-center justify-between text-sm text-slate-500">
               <span>Página {productPage} de {productTotalPages}</span>
@@ -1327,6 +1345,29 @@ export function BasicPosClient({
           </Button>
         </div>
       </div>
+      <QuickProductModal
+        open={quickProductOpen}
+        onClose={() => setQuickProductOpen(false)}
+        initialSearch={search}
+        onProductCreated={(result: QuickProductResult) => {
+          const newProduct: Product = {
+            id: result.id,
+            name: result.name,
+            price: String(result.price),
+            stock: result.stock,
+            barcode: result.barcode,
+            primaryCode: result.primaryCode,
+            auxiliaryCode: result.auxiliaryCode,
+            description: result.description,
+            taxRate: String(result.taxRate),
+          };
+          newProduct.trackInventory = result.trackInventory;
+          newProduct.type = result.type;
+          cartProductCache.current.set(newProduct.id, newProduct);
+          setLocalProducts((prev) => [...prev, newProduct]);
+          addProduct(newProduct.id);
+        }}
+      />
     </div>
   );
 }

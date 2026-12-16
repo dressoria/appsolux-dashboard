@@ -24,6 +24,28 @@ export async function createCostExpenseConcept(
   },
 ) {
   const prisma = getPrismaClient();
+  const ids = [...new Set(
+    [data.costAccountId, data.expenseAccountId]
+      .filter((id): id is string => Boolean(id))
+  )];
+
+  if (ids.length) {
+    const count = await prisma.accountingAccount.count({
+      where: {
+        id: { in: ids },
+        tenantId,
+        active: true,
+        allowsPosting: true,
+        isGroup: false,
+        rootType: "COST_EXPENSE",
+        plan: { tenantId, status: "ACTIVE" },
+      },
+    });
+
+    if (count !== ids.length) {
+      throw new Error("Cuenta de costo o gasto inválida.");
+    }
+  }
   return prisma.accountingCostExpenseConcept.create({
     data: {
       tenantId,
@@ -48,8 +70,30 @@ export async function updateCostExpenseConcept(
   },
 ) {
   const prisma = getPrismaClient();
+  const ids = [...new Set(
+    [data.costAccountId, data.expenseAccountId]
+      .filter((id): id is string => Boolean(id))
+  )];
+
+  if (ids.length) {
+    const count = await prisma.accountingAccount.count({
+      where: {
+        id: { in: ids },
+        tenantId,
+        active: true,
+        allowsPosting: true,
+        isGroup: false,
+        rootType: "COST_EXPENSE",
+        plan: { tenantId, status: "ACTIVE" },
+      },
+    });
+
+    if (count !== ids.length) {
+      throw new Error("Cuenta de costo o gasto inválida.");
+    }
+  }
   return prisma.accountingCostExpenseConcept.update({
-    where: { id },
+    where: { id, tenantId },
     data: {
       ...(data.name !== undefined && { name: data.name }),
       ...(data.description !== undefined && { description: data.description }),

@@ -1,3 +1,4 @@
+import { withSupportAudit } from "@/lib/core/support-route-audit";
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { getCurrentTenant } from "@/lib/tenant/current-tenant";
@@ -5,7 +6,7 @@ import { gateModuleApiAccess } from "@/lib/core/capabilities";
 import { completeTransfer } from "@/lib/core/inventory-transfers";
 import { getAllowNegativeStock } from "@/lib/core/inventory-settings";
 
-export async function POST(
+async function POSTHandler(
   _req: Request,
   { params }: { params: Promise<{ transferId: string }> },
 ) {
@@ -20,3 +21,5 @@ export async function POST(
   const result = await completeTransfer(tenant.id, transferId, user.id, allowNeg);
   return NextResponse.json(result);
 }
+
+export const POST = withSupportAudit(POSTHandler);

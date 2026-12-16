@@ -1,10 +1,11 @@
+import { withSupportAudit } from "@/lib/core/support-route-audit";
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { getCurrentTenant } from "@/lib/tenant/current-tenant";
 import { gateModuleApiAccess } from "@/lib/core/capabilities";
 import { getKardex } from "@/lib/core/inventory-kardex";
 
-export async function GET(req: NextRequest) {
+async function GETHandler(req: NextRequest) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Sesión requerida." }, { status: 401 });
   const tenant = await getCurrentTenant(user);
@@ -24,3 +25,5 @@ export async function GET(req: NextRequest) {
   });
   return NextResponse.json(result);
 }
+
+export const GET = withSupportAudit(GETHandler);

@@ -1,9 +1,10 @@
+import { withSupportAudit } from "@/lib/core/support-route-audit";
 import { NextRequest } from "next/server";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { getCurrentTenant } from "@/lib/tenant/current-tenant";
 import { productImportTemplate, productImportTemplateV2 } from "@/lib/core/inventory-import-file";
 
-export async function GET(req: NextRequest) {
+async function GETHandler(req: NextRequest) {
   const user = await getCurrentUser();
   if (!user) return Response.json({ code: "AUTH_REQUIRED", message: "Sesión requerida." }, { status: 401 });
   await getCurrentTenant(user);
@@ -15,3 +16,5 @@ export async function GET(req: NextRequest) {
     "Cache-Control": "no-store",
   } });
 }
+
+export const GET = withSupportAudit(GETHandler);

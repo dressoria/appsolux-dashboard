@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { ReportDownload } from "../report-download";
 
 type Item = { code: string; name: string; amount: string };
 type Section = { items: Item[]; total: string };
@@ -44,17 +45,58 @@ function SectionTable({ title, section }: { title: string; section: Section }) {
 }
 
 export function CashFlowClient() {
-  const [dateFrom, setDateFrom] = useState("");
-  const [dateTo, setDateTo] = useState("");
+  const [dateFrom, setDateFrom] = useState(() =>
+    new Intl.DateTimeFormat("en-CA", {
+      timeZone: "America/Guayaquil", year: "numeric"
+    }).format(new Date()) + "-01-01"
+  );
+  const [dateTo, setDateTo] = useState(() =>
+    new Intl.DateTimeFormat("en-CA", {
+      timeZone: "America/Guayaquil",
+      year: "numeric", month: "2-digit", day: "2-digit"
+    }).format(new Date())
+  );
   const [result, setResult] = useState<Result | null>(null);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [consulted, setConsulted] = useState(false);
+  const [generatedFilters, setGeneratedFilters] = useState<{
+    dateFrom: string;
+    dateTo: string;
+    accountId?: string;
+  } | null>(null);
+
 
   async function load() {
-    if (!dateFrom || !dateTo) return;
+    setError("");
+    setConsulted(false);
+    setGeneratedFilters(null);
+    setResult(null);
+    if (!dateFrom || !dateTo || dateFrom > dateTo) {
+      setError("Completa los filtros y verifica el rango de fechas.");
+      return;
+    }
     setLoading(true);
-    const res = await fetch(`/api/accounting/reports/cash-flow?dateFrom=${dateFrom}&dateTo=${dateTo}`);
-    if (res.ok) setResult(await res.json());
-    setLoading(false);
+    try {
+      const res = await fetch(`/api/accounting/reports/cash-flow?dateFrom=${dateFrom}&dateTo=${dateTo}`);
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(
+          data.message || data.error ||
+          `No se pudo generar el reporte (HTTP ${res.status}).`
+        );
+      }
+      setResult(data);
+      setGeneratedFilters({
+        dateFrom: dateFrom, dateTo,
+      });
+      setConsulted(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message :
+        "No se pudo consultar el reporte.");
+    } finally {
+      setLoading(false);
+    }
   }
 
   return (
@@ -75,6 +117,39 @@ export function CashFlowClient() {
         </CardContent>
       </Card>
 
+
+
+      {consulted && generatedFilters && !loading && !error && (
+        generatedFilters.dateFrom === dateFrom && generatedFilters.dateTo === dateTo ? (
+          <ReportDownload
+            report="cash-flow"
+            dateFrom={generatedFilters.dateFrom}
+            dateTo={generatedFilters.dateTo}
+            accountId={generatedFilters.accountId}
+            pdf={false}
+          />
+        ) : (
+          <p className="text-sm text-amber-700">
+            Los filtros cambiaron. Genera nuevamente el reporte antes de exportar.
+          </p>
+        )
+      )}
+      {error && (
+        <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+          {error}
+        </div>
+      )}
+      {!consulted && !loading && !error && (
+        <p className="text-sm text-muted-foreground">
+          Selecciona los filtros y genera el reporte contable.
+        </p>
+      )}
+
+      {consulted && !error && (
+        <p className="text-sm text-muted-foreground">
+          Reporte generado para las fechas seleccionadas.
+        </p>
+      )}
       {result && (
         <Card>
           <CardContent className="p-0 divide-y">

@@ -250,5 +250,6 @@ test("v2 XLSX instructions enforce virtual combos and CSV/XLSX preserve text cod
   const xlsxRows = await readProductImportFileV2(new File([new Uint8Array(buffer)], "products.xlsx"));
   const csvRows = await readProductImportFileV2(new File(["tipo,codigo,nombre\nCOMBO,0000123,Mi combo"], "products.csv"));
   assert.equal(xlsxRows[0].codigo, "0000123");
-  assert.deepEqual(xlsxRows[0], csvRows[0]);
+  for (const key of ["tipo", "codigo", "nombre"] as const) assert.equal(xlsxRows[0][key], csvRows[0][key]);
+  assert.ok(!Object.hasOwn(csvRows[0], "descripcion"), "missing columns stay distinct from explicit empty cells");
 });

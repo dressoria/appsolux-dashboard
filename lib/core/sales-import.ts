@@ -1,6 +1,6 @@
 import "@/lib/security/server-only";
 
-import ExcelJS from "exceljs";
+import { readTabularFile } from "./tabular-file";
 import { Prisma } from "@prisma/client";
 
 import { getPrismaClient } from "@/lib/db/prisma";
@@ -74,56 +74,17 @@ type GroupedSale = {
 
 // ── CSV/XLSX Parsing ─────────────────────────────────────────────────────────
 
-function parseCsvLine(line: string): string[] {
-  const output: string[] = [];
-  let value = "";
-  let quoted = false;
-  for (let i = 0; i < line.length; i++) {
-    const char = line[i];
-    if (char === '"' && line[i + 1] === '"') {
-      value += '"';
-      i++;
-    } else if (char === '"') {
-      quoted = !quoted;
-    } else if (char === "," && !quoted) {
-      output.push(value);
-      value = "";
-    } else {
-      value += char;
-    }
-  }
-  output.push(value);
-  return output;
-}
+
 
 export async function readSalesImportFile(
   buffer: Buffer,
   fileName: string,
 ): Promise<SalesImportRawRow[]> {
-  let records: string[][];
-
-  if (fileName.toLowerCase().endsWith(".csv")) {
-    records = buffer
-      .toString("utf8")
-      .split(/\r?\n/)
-      .filter(Boolean)
-      .map(parseCsvLine);
-  } else {
-    const workbook = new ExcelJS.Workbook();
-    await workbook.xlsx.load(buffer as never);
-    const sheet = workbook.worksheets[0];
-    records = [];
-    sheet?.eachRow((row) =>
-      records.push(
-        (row.values as unknown[])
-          .slice(1)
-          .map((v) => String(v ?? "")),
-      ),
-    );
-  }
-
-  const headers =
-    records.shift()?.map((h) => h.trim().toLowerCase()) ?? [];
+  const records = await readTabularFile(new File([new Uint8Array(buffer)], fileName), 2000);
+  const rawHeaders = records.shift() ?? [];
+  const headers = rawHeaders.map(header => header.replace(/^\uFEFF/, "").trim().toLowerCase());
+  if (new Set(headers).size !== headers.length) throw new Error("Encabezados duplicados.");
+  if (headers.some(header => /^(id|tenant_?id|user_?id)$/i.test(header))) throw new Error("No se admiten identificadores internos.");
 
   return records.map((values) =>
     Object.fromEntries(

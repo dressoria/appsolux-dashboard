@@ -28,8 +28,9 @@ export async function getReconciliationSummary(
   const journals = await prisma.accountingJournalEntry.findMany({
     where: {
       tenantId,
-      status: { in: ["POSTED", "REVERSED"] },
-      date: { gte: dateFrom, lte: dateTo },
+      status: "POSTED",
+      date: { lte: dateTo },
+      sourceType: { in: ["SALE", "PURCHASE", "PURCHASE_CREDIT_NOTE", "TREASURY"] },
     },
     select: { sourceType: true, sourceId: true },
   });
@@ -40,9 +41,20 @@ export async function getReconciliationSummary(
     where: {
       tenantId,
       status: { not: "canceled" },
-      createdAt: { gte: dateFrom, lte: dateTo },
+      OR: [
+        { originalIssuedAt: { gte: dateFrom, lte: dateTo } },
+        {
+          originalIssuedAt: null,
+          createdAt: { gte: dateFrom, lte: dateTo },
+        },
+      ],
     },
-    select: { id: true, total: true, createdAt: true },
+    select: {
+      id: true,
+      total: true,
+      createdAt: true,
+      originalIssuedAt: true,
+    },
   });
 
   const salesPosted = sales.filter((s) => journalSet.has(`SALE:${s.id}`));
@@ -52,13 +64,31 @@ export async function getReconciliationSummary(
     where: {
       tenantId,
       status: { in: ["REGISTERED", "AUTHORIZED"] },
-      createdAt: { gte: dateFrom, lte: dateTo },
+      OR: [
+        { issueDate: { gte: dateFrom, lte: dateTo } },
+        {
+          issueDate: null,
+          createdAt: { gte: dateFrom, lte: dateTo },
+        },
+      ],
     },
-    select: { id: true, total: true, createdAt: true, supplierDocumentNumber: true },
+    select: {
+      id: true,
+      total: true,
+      createdAt: true,
+      issueDate: true,
+      documentType: true,
+      supplierDocumentNumber: true,
+    },
   });
 
-  const purchasesPosted = purchases.filter((p) => journalSet.has(`PURCHASE:${p.id}`));
-  const purchasesUnposted = purchases.filter((p) => !journalSet.has(`PURCHASE:${p.id}`));
+  const purchaseHasJournal = (p: typeof purchases[number]) =>
+    journalSet.has(
+      `${p.documentType === "CREDIT_NOTE" ? "PURCHASE_CREDIT_NOTE" : "PURCHASE"}:${p.id}`,
+    );
+
+  const purchasesPosted = purchases.filter(purchaseHasJournal);
+  const purchasesUnposted = purchases.filter(p => !purchaseHasJournal(p));
 
   const movements = await prisma.treasuryMovement.findMany({
     where: {
@@ -69,8 +99,141 @@ export async function getReconciliationSummary(
     select: { id: true, amount: true, date: true, description: true },
   });
 
-  const movementsPosted = movements.filter((m) => journalSet.has(`TREASURY:${m.id}`));
-  const movementsUnposted = movements.filter((m) => !journalSet.has(`TREASURY:${m.id}`));
+  const financialMovements = await prisma.treasuryMovement.findMany({
+    where: {
+      tenantId,
+      id: { in: movements.map(m => m.id) },
+    },
+  });
+
+  const financialMap = new Map(
+    financialMovements.map(m => [m.id, m]),
+  );
+
+  const recognized = new Set<string>();
+
+  for (const movement of financialMovements) {
+    const direct = await prisma.accountingJournalEntry.findFirst({
+      where: {
+        tenantId,
+        sourceType: "TREASURY",
+        sourceId: movement.id,
+        date: { lte: dateTo },
+        status: { in: ["POSTED", "REVERSED"] },
+      },
+      select: { id: true },
+    });
+
+    if (direct) {
+      recognized.add(movement.id);
+      continue;
+    }
+
+    if (movement.sourceType === "SALE_REFUND") {
+      const refund = await prisma.saleRefund.findFirst({
+        where: {
+          tenantId,
+          movementId: movement.id,
+          id: movement.sourceId,
+        },
+      });
+
+      if (refund) {
+        const entry = await prisma.accountingJournalEntry.findFirst({
+          where: {
+            tenantId,
+            id: refund.journalEntryId,
+            sourceType: "TREASURY",
+            sourceId: refund.id,
+            date: { lte: dateTo },
+            status: { in: ["POSTED", "REVERSED"] },
+          },
+        });
+
+        if (entry) recognized.add(movement.id);
+      }
+
+      continue;
+    }
+
+    if (movement.reversalOfId) {
+      const original = await prisma.accountingJournalEntry.findFirst({
+        where: {
+          tenantId,
+          sourceType: "TREASURY",
+          sourceId: movement.reversalOfId,
+        },
+        select: { id: true },
+      });
+
+      if (original) {
+        const reversal = await prisma.accountingJournalEntry.findFirst({
+          where: {
+            tenantId,
+            reversalOfId: original.id,
+            sourceType: "REVERSAL",
+            date: { lte: dateTo },
+            status: { in: ["POSTED", "REVERSED"] },
+          },
+        });
+
+        if (reversal) recognized.add(movement.id);
+      }
+
+      continue;
+    }
+
+    const isTransfer =
+      movement.sourceType === "TRANSFER" &&
+      movement.transferGroupId !== null;
+
+    const isCardSettlement =
+      movement.sourceType === "CARD" &&
+      movement.movementType === "CARD_SETTLEMENT";
+
+    if (movement.direction !== "OUT" ||
+        (!isTransfer && !isCardSettlement)) {
+      continue;
+    }
+
+    const counterparts = await prisma.treasuryMovement.findMany({
+      where: {
+        tenantId,
+        sourceType: movement.sourceType,
+        sourceId: movement.sourceId,
+        movementType: movement.movementType,
+        transferGroupId: movement.transferGroupId,
+        direction: "IN",
+        accountId: { not: movement.accountId },
+        amount: movement.amount,
+        date: movement.date,
+        status: { in: ["CONFIRMED", "RECONCILED"] },
+      },
+      select: { id: true },
+      take: 2,
+    });
+
+    if (counterparts.length !== 1) continue;
+
+    const shared = await prisma.accountingJournalEntry.findFirst({
+      where: {
+        tenantId,
+        sourceType: "TREASURY",
+        sourceId: counterparts[0].id,
+        date: { lte: dateTo },
+        status: { in: ["POSTED", "REVERSED"] },
+      },
+      select: { id: true },
+    });
+
+    if (shared) recognized.add(movement.id);
+  }
+
+  const movementHasJournal = (m: typeof movements[number]) =>
+    financialMap.has(m.id) && recognized.has(m.id);
+
+  const movementsPosted = movements.filter(movementHasJournal);
+  const movementsUnposted = movements.filter(m => !movementHasJournal(m));
 
   const unpostedItems: ReconciliationItem[] = [
     ...salesUnposted.map((s) => ({
@@ -78,7 +241,7 @@ export async function getReconciliationSummary(
       sourceId: s.id,
       description: `Venta ${s.id}`,
       total: s.total,
-      date: s.createdAt,
+      date: s.originalIssuedAt ?? s.createdAt,
       hasJournal: false,
     })),
     ...purchasesUnposted.map((p) => ({
@@ -86,7 +249,7 @@ export async function getReconciliationSummary(
       sourceId: p.id,
       description: `Compra ${p.supplierDocumentNumber ?? p.id}`,
       total: p.total,
-      date: p.createdAt,
+      date: p.issueDate ?? p.createdAt,
       hasJournal: false,
     })),
     ...movementsUnposted.map((m) => ({

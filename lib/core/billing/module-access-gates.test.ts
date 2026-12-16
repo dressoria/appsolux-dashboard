@@ -288,27 +288,32 @@ test("monthly renewal falls back to now when period already ended", () => {
 
 // ── Treasury path classification ──
 
-test("treasury api defines basic path classification", () => {
+test("treasury api uses treasuryApiAccess path classification", () => {
   const content = readFileSync("lib/core/treasury/api.ts", "utf-8");
-  assert.ok(content.includes("BASIC_TREASURY_PATHS"), "defines BASIC_TREASURY_PATHS constant");
-  assert.ok(content.includes('"cash/accounts"'), "cash/accounts is a basic path");
-  assert.ok(content.includes('"cash/movements"'), "cash/movements is a basic path");
-  assert.ok(content.includes('"cash/sessions"'), "cash/sessions is a basic path");
-  assert.ok(content.includes("isBasicTreasuryPath"), "uses isBasicTreasuryPath gate");
-  assert.ok(content.includes('"receivables"') || content.includes("receivables"), "receivables path exists");
-  assert.ok(content.includes('"payables"') || content.includes("payables"), "payables path exists");
+  assert.ok(content.includes("treasuryApiAccess"), "imports treasuryApiAccess");
+  assert.ok(content.includes('accessLevel !== "basic"'), "basic paths skip gate");
+  assert.ok(content.includes('"advanced_treasury"'), "enterprise paths use advanced_treasury gate");
+  assert.ok(content.includes('"treasury"'), "business paths use treasury gate");
 });
 
-test("treasury advanced paths are gated", () => {
-  const content = readFileSync("lib/core/treasury/api.ts", "utf-8");
-  assert.ok(
-    content.includes('gateModuleApiAccess(actor.tenantId, "treasury")'),
-    "treasury gate is applied for non-basic paths",
-  );
-  assert.ok(
-    content.includes("if (!isBasicTreasuryPath(path))"),
-    "gate is conditional on path classification",
-  );
+test("treasury access config classifies paths by plan tier", async () => {
+  const { treasuryApiAccess: classify } = await import("@/config/treasury-access");
+  assert.equal(classify("cash/accounts"), "basic");
+  assert.equal(classify("cash/movements"), "basic");
+  assert.equal(classify("cash/sessions"), "basic");
+  assert.equal(classify("options"), "basic");
+  assert.equal(classify("summary"), "basic");
+  assert.equal(classify("sources"), "basic");
+  assert.equal(classify("sources/allocate"), "basic");
+  assert.equal(classify("movements/reverse"), "basic");
+  assert.equal(classify("receivables"), "business");
+  assert.equal(classify("payables"), "business");
+  assert.equal(classify("obligations/import/preview"), "business");
+  assert.equal(classify("advances/customers"), "business");
+  assert.equal(classify("banks"), "enterprise");
+  assert.equal(classify("banks/reconciliations"), "enterprise");
+  assert.equal(classify("checks"), "enterprise");
+  assert.equal(classify("cards/transactions"), "enterprise");
 });
 
 // ── Cron auth hardening ──
@@ -341,7 +346,8 @@ test("paddle cron uses POST with timing-safe auth", () => {
 
 function routeHasGate(routePath: string, moduleKey: string): boolean {
   try {
-    const content = readFileSync(routePath, "utf-8");
+    const route = readFileSync(routePath, "utf-8");
+    const content = route + (route.includes("importActor") ? readFileSync("lib/core/import-http.ts", "utf-8") : "");
     return (
       content.includes("gateModuleApiAccess") &&
       content.includes(`"${moduleKey}"`)
@@ -536,24 +542,25 @@ test("planLimitErrorResponse returns 403 with PLAN_LIMIT_REACHED code", async ()
   assert.ok(result.body.message.includes("productos"));
 });
 
-test("plan limit definitions match commercial plan advertising", () => {
-  assert.equal(defaultPlanDefinitions.free.limits.products, 200);
+test("plan limit definitions match commercial plan advertising", async () => {
+  const { isUnlimitedPlanLimit } = await import("@/lib/core/plans");
+  assert.ok(isUnlimitedPlanLimit(defaultPlanDefinitions.free.limits.products));
   assert.equal(defaultPlanDefinitions.free.limits.users, 1);
   assert.equal(defaultPlanDefinitions.free.limits.issuePoints, 1);
   assert.equal(defaultPlanDefinitions.free.limits.warehouses, 1);
-  assert.equal(defaultPlanDefinitions.pro.limits.products, 5000);
+  assert.ok(isUnlimitedPlanLimit(defaultPlanDefinitions.pro.limits.products));
   assert.equal(defaultPlanDefinitions.pro.limits.users, 5);
   assert.equal(defaultPlanDefinitions.pro.limits.issuePoints, 3);
   assert.equal(defaultPlanDefinitions.pro.limits.warehouses, 3);
-  assert.equal(defaultPlanDefinitions.enterprise.limits.products, 100000);
-  assert.equal(defaultPlanDefinitions.enterprise.limits.users, 100);
-  assert.equal(defaultPlanDefinitions.enterprise.limits.issuePoints, 50);
-  assert.equal(defaultPlanDefinitions.enterprise.limits.warehouses, 50);
+  assert.ok(isUnlimitedPlanLimit(defaultPlanDefinitions.enterprise.limits.products));
+  assert.equal(defaultPlanDefinitions.enterprise.limits.users, 20);
+  assert.equal(defaultPlanDefinitions.enterprise.limits.issuePoints, 20);
+  assert.equal(defaultPlanDefinitions.enterprise.limits.warehouses, 20);
 });
 
 test("product creation route has plan limit enforcement", () => {
-  const content = readFileSync("app/api/inventory/products/route.ts", "utf-8");
-  assert.ok(content.includes("checkPlanLimit"), "imports checkPlanLimit");
+  const content = readFileSync("lib/core/quick-product.ts", "utf-8");
+  assert.ok(content.includes("getLimit"), "reads real plan limit inside serialized creation");
   assert.ok(content.includes('"products"'), "checks products limit");
   assert.ok(content.includes("PLAN_LIMIT_REACHED") || content.includes("planLimitErrorResponse"), "returns limit error");
 });
@@ -572,10 +579,10 @@ test("membership creation has plan limit enforcement", () => {
 });
 
 test("product import has plan limit enforcement", () => {
-  const content = readFileSync("lib/core/inventory-import.ts", "utf-8");
-  assert.ok(content.includes("checkPlanLimit"), "imports checkPlanLimit");
+  const content = readFileSync("lib/core/product-import.ts", "utf-8");
+  assert.ok(content.includes("getLimit"), "reads real plan limit for serialized import");
   assert.ok(content.includes('"products"'), "checks products limit");
-  assert.ok(content.includes("PLAN_LIMIT_REACHED"), "returns limit error code");
+  assert.ok(content.includes("la importación supera") || content.includes("La importación supera"), "returns a readable plan limit error");
 });
 
 // ── Renewal reminders ──

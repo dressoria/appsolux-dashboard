@@ -1,7 +1,7 @@
 "use client";
 
 import { Card, CardContent } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
+import { AccountingAction } from "../accounting-action";
 
 type CostCenter = {
   id: string;
@@ -14,6 +14,7 @@ type CostCenter = {
 };
 
 type Props = {
+  canWrite: boolean;
   initialCenters: CostCenter[];
 };
 
@@ -22,13 +23,24 @@ const TYPE_LABELS: Record<string, string> = {
   PROJECT: "Proyecto",
 };
 
-export function CostCentersClient({ initialCenters }: Props) {
+export function CostCentersClient({ initialCenters, canWrite }: Props) {
   return (
     <div className="space-y-4">
       <div className="flex justify-end">
-        <Button onClick={() => { window.location.href = "/facturacion/accounting/cost-centers?new=1"; }}>
-          Nuevo centro
-        </Button>
+        {canWrite && (
+          <AccountingAction title="Nuevo centro"
+            endpoint="/api/accounting/cost-centers"
+            initial={{ type: "COST_CENTER" }}
+            fields={[
+              { key: "code", label: "Código", required: true },
+              { key: "name", label: "Nombre", required: true },
+              { key: "description", label: "Descripción" },
+              { key: "type", label: "Tipo", required: true, options: [
+                { value: "COST_CENTER", label: "Centro de costo" },
+                { value: "PROJECT", label: "Proyecto" },
+              ] },
+            ]}/>
+        )}
       </div>
 
       <Card>
@@ -40,12 +52,13 @@ export function CostCentersClient({ initialCenters }: Props) {
                 <th className="px-4 py-3 text-left font-medium">Nombre</th>
                 <th className="px-4 py-3 text-left font-medium">Tipo</th>
                 <th className="px-4 py-3 text-center font-medium">Estado</th>
+                <th className="px-4 py-3 text-right font-medium">Acciones</th>
               </tr>
             </thead>
             <tbody>
               {initialCenters.length === 0 ? (
                 <tr>
-                  <td colSpan={4} className="px-4 py-8 text-center text-muted-foreground">
+                  <td colSpan={5} className="px-4 py-8 text-center text-muted-foreground">
                     No hay centros de costo configurados.
                   </td>
                 </tr>
@@ -62,6 +75,28 @@ export function CostCentersClient({ initialCenters }: Props) {
                         <span className="rounded bg-green-100 px-2 py-0.5 text-green-800">Activo</span>
                       ) : (
                         <span className="rounded bg-gray-100 px-2 py-0.5 text-gray-600">Inactivo</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-2 text-right">
+                      {canWrite && (
+                        <AccountingAction
+                          title="Editar"
+                          method="PATCH"
+                          endpoint={`/api/accounting/cost-centers/${c.id}`}
+                          initial={{
+                            name: c.name,
+                            description: c.description ?? "",
+                            active: String(c.active),
+                          }}
+                          fields={[
+                            { key: "name", label: "Nombre", required: true },
+                            { key: "description", label: "Descripción" },
+                            { key: "active", label: "Estado", type: "boolean", required: true,
+                              options: [
+                                { value: "true", label: "Activo" },
+                                { value: "false", label: "Inactivo" },
+                              ] },
+                          ]}/>
                       )}
                     </td>
                   </tr>

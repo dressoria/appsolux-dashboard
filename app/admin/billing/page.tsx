@@ -1,6 +1,7 @@
 import Link from "next/link";
 
 import { BillingAdminTable } from "@/components/appsolux/admin/billing-admin-table";
+import { SupportModeBar } from "@/components/appsolux/admin/support-mode-bar";
 import { DashboardShell } from "@/components/appsolux/layout/dashboard-shell";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -56,6 +57,7 @@ export default async function AdminBillingPage() {
 
   return (
     <DashboardShell>
+      <SupportModeBar />
       <div className="space-y-6">
         <div>
           <p className="text-sm text-muted-foreground">Activaciones internas</p>

@@ -1,42 +1,19 @@
-import { NextResponse } from "next/server";
-import { getCurrentUser } from "@/lib/auth/current-user";
-import { processImportRows, type CustomerImportRow, type ImportPreviewRow } from "@/lib/core/customer-import";
+import { existingPeopleImportKeys } from "@/lib/core/customer-import";
+import { withSupportAudit } from "@/lib/core/support-route-audit";
+import { importActor, importErrorResponse } from "@/lib/core/import-http";
+import { boundedJson } from "@/lib/core/tabular-file";
+import { parseImportMode } from "@/lib/core/import-export-contracts";
 import { getPrismaClient } from "@/lib/db/prisma";
-import { getCurrentTenant } from "@/lib/tenant/current-tenant";
-
-export async function POST(request: Request) {
-  try {
-    const user = await getCurrentUser();
-    if (!user) return NextResponse.json({ message: "Sesión requerida." }, { status: 401 });
-    const tenant = await getCurrentTenant(user);
-
-    const body = (await request.json()) as { rows?: ImportPreviewRow[] };
-    const rows = body.rows;
-    if (!Array.isArray(rows) || rows.length === 0)
-      return NextResponse.json({ message: "No hay filas para validar." }, { status: 400 });
-
-    const rawRows: CustomerImportRow[] = rows.map((r) => r.data);
-
-    const existing = new Set(
-      (await getPrismaClient().lightweightCustomer.findMany({
-        where: { tenantId: tenant.id, identification: { not: null } },
-        select: { identification: true },
-      })).flatMap((item) => (item.identification ? [item.identification] : []))
-    );
-
-    const result = processImportRows(rawRows, existing);
-
-    for (let i = 0; i < result.rows.length; i++) {
-      if (rows[i].status === "EXCLUDED") {
-        result.rows[i].status = "EXCLUDED";
-        result.rows[i].selectedForImport = false;
-      }
-    }
-
-    result.counts.ready = result.rows.filter((r) => r.status === "READY").length;
-
-    return NextResponse.json(result);
-  } catch (error) {
-    return NextResponse.json({ message: error instanceof Error ? error.message : "No se pudo validar." }, { status: 400 });
-  }
+import { processImportRows, type CustomerImportRow } from "@/lib/core/customer-import";
+async function POSTHandler(request: Request) {
+  try { const { tenant } = await importActor("customers"); const body = await boundedJson(request);
+    if (!Array.isArray(body.rows) || !body.rows.length || body.rows.length > 2000) throw new Error("Envía entre 1 y 2000 filas.");
+    const rows = body.rows as { data: CustomerImportRow; selectedForImport: boolean; status: string; providedFields?: string[] }[];
+    const existing = await getPrismaClient().lightweightCustomer.findMany({ where: { tenantId: tenant.id }, select: { identification: true, name: true } });
+    const result = processImportRows(rows.map(row => row.data), existingPeopleImportKeys(existing), parseImportMode(body.importMode));
+    result.rows.forEach((row, i) => { row.providedFields = rows[i].providedFields ?? Object.keys(rows[i].data); if (rows[i].status === "EXCLUDED" || !rows[i].selectedForImport) { row.selectedForImport = false; row.status = "EXCLUDED"; } });
+    return Response.json(result);
+  } catch (error) { return importErrorResponse(error); }
 }
+
+export const POST = withSupportAudit(POSTHandler);

@@ -507,13 +507,13 @@ export function treasuryStore(t: TestContext, additionalTables: string[] = []) {
     // Only the known, tenant-scoped journal sequence lock is supported here.
     // Transactions are serialized by this adapter; PostgreSQL locking itself
     // is exercised separately by scripts/validation/phase13-migrations.mjs.
-    if (sql.trim() === "SELECT pg_advisory_xact_lock(hashtext(?), hashtext('accounting-journal-number'))::text") {
+    if (/^SELECT pg_advisory_xact_lock\(hashtext\(\?\), hashtext\('(accounting-journal-number|catalog-products|inventory-availability)'\)\)::text$/.test(sql.trim())) {
       if (values.length !== 1 || typeof values[0] !== "string" || !values[0]) {
         throw new Error("Invalid tenant-scoped accounting advisory lock");
       }
       return [{ pg_advisory_xact_lock: "" }];
     }
-    if (sql.trim() === "SELECT pg_advisory_xact_lock(hashtext(?), hashtext(?))::text" && values.length === 2 && values.every((v) => typeof v === "string" && v.length > 0) && /^(pos-sale:|pos-payment:|treasury:)/.test(String(values[1]))) return [{ pg_advisory_xact_lock: "" }];
+    if (sql.trim() === "SELECT pg_advisory_xact_lock(hashtext(?), hashtext(?))::text" && values.length === 2 && values.every((v) => typeof v === "string" && v.length > 0) && /^(pos-sale:|pos-payment:|treasury:|inventory:|import:)/.test(String(values[1]))) return [{ pg_advisory_xact_lock: "" }];
     const table = sql.match(/FROM "([a-zA-Z]+)"/)?.[1];
     if (!table) throw new Error("Invalid test SQL");
     const model = table[0].toLowerCase() + table.slice(1);

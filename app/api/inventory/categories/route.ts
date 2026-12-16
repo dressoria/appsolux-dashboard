@@ -1,9 +1,10 @@
+import { withSupportAudit } from "@/lib/core/support-route-audit";
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { getCurrentTenant } from "@/lib/tenant/current-tenant";
 import { getPrismaClient } from "@/lib/db/prisma";
 
-export async function GET() {
+async function GETHandler() {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Sesión requerida." }, { status: 401 });
   const tenant = await getCurrentTenant(user);
@@ -15,7 +16,7 @@ export async function GET() {
   return NextResponse.json(categories);
 }
 
-export async function POST(req: NextRequest) {
+async function POSTHandler(req: NextRequest) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Sesión requerida." }, { status: 401 });
   const tenant = await getCurrentTenant(user);
@@ -35,3 +36,6 @@ export async function POST(req: NextRequest) {
   });
   return NextResponse.json(cat, { status: 201 });
 }
+
+export const GET = withSupportAudit(GETHandler);
+export const POST = withSupportAudit(POSTHandler);

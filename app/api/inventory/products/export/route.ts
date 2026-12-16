@@ -1,7 +1,10 @@
+import { withSupportAudit } from "@/lib/core/support-route-audit";
 import { NextRequest, NextResponse } from "next/server";
 import ExcelJS from "exceljs";
-import { getCurrentUser } from "@/lib/auth/current-user";
-import { getCurrentTenant } from "@/lib/tenant/current-tenant";
+import { importActor, importErrorResponse } from "@/lib/core/import-http";
+import { csvBuffer } from "@/lib/core/import-export-contracts";
+
+
 import { getPrismaClient } from "@/lib/db/prisma";
 import { productImportColumns } from "@/lib/core/product-import";
 import { productTaxValue } from "@/lib/core/inventory-product-input";
@@ -19,10 +22,9 @@ function exportTaxValue(taxCategory: string | null, taxRate: string | number): s
   return String(Number(val));
 }
 
-export async function GET(req: NextRequest) {
-  const user = await getCurrentUser();
-  if (!user) return NextResponse.json({ code: "AUTH_REQUIRED", message: "Sesión requerida." }, { status: 401 });
-  const tenant = await getCurrentTenant(user);
+async function GETHandler(req: NextRequest) {
+  try {
+  const { tenant } = await importActor("products", false);
   const prisma = getPrismaClient();
 
   const url = req.nextUrl;
@@ -87,7 +89,7 @@ export async function GET(req: NextRequest) {
     alignment: { horizontal: "center", vertical: "middle" },
   };
 
-  const headerRow = ws.addRow([...productImportColumns]);
+  const headerRow = ws.addRow([...productImportColumns, "stock_actual_informativo"]);
   headerRow.eachCell((cell) => { cell.style = headerStyle; });
 
   ws.columns = productImportColumns.map((col) => {
@@ -127,10 +129,11 @@ export async function GET(req: NextRequest) {
       Number(p.price3 ?? 0),
       Number(p.price4 ?? 0),
       exportTaxValue(p.taxCategory, Number(p.taxRate)),
-      stockInicial,
+      "",
       p.minStock ?? 0,
       p.trackInventory ? "true" : "false",
       p.isActive ? "true" : "false",
+      stockInicial,
     ]);
 
     const descCell = row.getCell(productImportColumns.indexOf("descripcion") + 1);
@@ -144,11 +147,12 @@ export async function GET(req: NextRequest) {
     ["Puedes cargarlo en otra empresa/tenant."],
     ["Categorías, unidades, marcas y bodegas deben existir con el mismo nombre/código en el destino."],
     ["Los servicios y combos no llevan stock propio."],
-    ["El stock exportado corresponde a la bodega predeterminada."],
+    ["stock_actual_informativo es solo consulta. No se reimporta como stock inicial."],
     ["La composición interna de combos no se migra en este archivo."],
   ]);
   instrWs.getColumn(1).width = 80;
 
+  if (url.searchParams.get("format") === "csv") { const rows = ws.getRows(2, products.length)?.map(row => (row.values as unknown[]).slice(1)) ?? []; return new Response(new Uint8Array(csvBuffer([...productImportColumns, "stock_actual_informativo"], rows)), { headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": 'attachment; filename="productos.csv"' } }); }
   const buffer = await wb.xlsx.writeBuffer();
   const today = new Date().toISOString().slice(0, 10);
 
@@ -159,4 +163,7 @@ export async function GET(req: NextRequest) {
       "Cache-Control": "no-store",
     },
   });
+  } catch (error) { return importErrorResponse(error); }
 }
+
+export const GET = withSupportAudit(GETHandler);

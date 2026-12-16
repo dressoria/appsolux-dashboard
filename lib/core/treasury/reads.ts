@@ -243,12 +243,21 @@ export async function listObligations(
 export async function treasuryOptions(
   tenantId: string,
   params: URLSearchParams,
+  access: {
+    advancedTreasury: boolean;
+    suppliers: boolean;
+    accounting: boolean;
+  },
 ) {
   const db = getPrismaClient(),
     search = text(params.get("q"), "Búsqueda", false) ?? "";
   const [accounts, customers, suppliers, users, accountingAccounts, accountingSettings] = await Promise.all([
     db.treasuryAccount.findMany({
-      where: { tenantId, active: true },
+      where: {
+        tenantId,
+        active: true,
+        ...(access.advancedTreasury ? {} : { type: "CASH" as const }),
+      },
       orderBy: { name: "asc" },
       take: 1000,
     }),
@@ -269,7 +278,7 @@ export async function treasuryOptions(
       orderBy: { name: "asc" },
       take: 100,
     }),
-    db.lightweightSupplier.findMany({
+    access.suppliers ? db.lightweightSupplier.findMany({
       where: {
         tenantId,
         isActive: true,
@@ -285,14 +294,33 @@ export async function treasuryOptions(
       select: { id: true, name: true, identification: true },
       orderBy: { name: "asc" },
       take: 100,
-    }),
+    }) : Promise.resolve([]),
     db.membership.findMany({
       where: { tenantId, status: "active" },
       select: { user: { select: { id: true, name: true } } },
       take: 100,
     }),
-    db.accountingAccount.findMany({ where: { tenantId, active: true, allowsPosting: true, isGroup: false }, select: { id: true, code: true, name: true, rootType: true }, orderBy: { code: "asc" }, take: 1000 }),
-    db.accountingSettings.findUnique({ where: { tenantId } }),
+    access.accounting
+      ? db.accountingAccount.findMany({
+          where: {
+            tenantId,
+            active: true,
+            allowsPosting: true,
+            isGroup: false,
+          },
+          select: {
+            id: true,
+            code: true,
+            name: true,
+            rootType: true,
+          },
+          orderBy: { code: "asc" },
+          take: 1000,
+        })
+      : Promise.resolve([]),
+    access.accounting
+      ? db.accountingSettings.findUnique({ where: { tenantId } })
+      : Promise.resolve(null),
   ]);
   return { accounts, customers, suppliers, accountingAccounts, autoPostingEnabled: accountingSettings?.autoPostingEnabled === true, users: users.map((m) => m.user) };
 }

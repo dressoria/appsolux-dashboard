@@ -249,6 +249,7 @@ function ConsolidatedTab() {
 
   return (
     <div className="space-y-4">
+      <div className="flex flex-wrap gap-3 text-sm"><a download href="/api/sales-import/consolidated?format=xlsx" className="underline">Exportar históricos importables XLSX</a><a download href="/api/sales-import/consolidated?format=csv" className="underline">Exportar históricos importables CSV</a></div>
       {/* Stats */}
       {totals && (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">

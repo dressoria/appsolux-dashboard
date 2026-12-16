@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Shield } from "lucide-react";
+import { SupportSessionPanel } from "@/components/appsolux/admin/support-session-panel";
 
 type LegacyPlanKey = "free" | "trial" | "pro" | "enterprise";
 type SubscriptionStatus = "active" | "trialing" | "past_due" | "suspended" | "canceled" | "manual";
@@ -290,6 +292,7 @@ export function BillingAdminTable({
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [message, setMessage] = useState<string | null>(null);
+  const [supportPanelTenantId, setSupportPanelTenantId] = useState<string | null>(null);
   const [planState, setPlanState] = useState(() => buildPlanState(tenants));
   const [operationalState, setOperationalState] = useState(() =>
     buildOperationalState(tenants)
@@ -527,7 +530,37 @@ export function BillingAdminTable({
                   Estado operativo: {tenant.operationalStatus}
                 </span>
               </div>
+              <Button
+                type="button"
+                variant="outline"
+                className="shrink-0 border-amber-300 text-amber-700 hover:bg-amber-50"
+                onClick={() =>
+                  setSupportPanelTenantId(
+                    supportPanelTenantId === tenant.tenantId
+                      ? null
+                      : tenant.tenantId,
+                  )
+                }
+              >
+                <Shield className="mr-1.5 h-4 w-4" />
+                Acceder como soporte
+              </Button>
             </div>
+
+            {supportPanelTenantId === tenant.tenantId && (
+              <SupportSessionPanel
+                tenantId={tenant.tenantId}
+                tenantName={tenant.tenantName}
+                onCancel={() => setSupportPanelTenantId(null)}
+                onSessionStarted={(session) => {
+                  window.location.assign("/facturacion/products");
+                  setSupportPanelTenantId(null);
+                  setMessage(
+                    `Sesión de soporte iniciada para ${session.tenantName}. Expira: ${new Date(session.expiresAt).toLocaleString("es-EC")}.`,
+                  );
+                }}
+              />
+            )}
 
             {tenant.configBackfillPending ? (
               <div className="mt-4 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">

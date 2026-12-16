@@ -1,3 +1,4 @@
+import { withSupportAudit } from "@/lib/core/support-route-audit";
 import { NextResponse } from "next/server";
 
 import { getCurrentUser } from "@/lib/auth/current-user";
@@ -26,7 +27,7 @@ function getStrings(body: Record<string, unknown>, key: string) {
     : undefined;
 }
 
-export async function POST(request: Request) {
+async function POSTHandler(request: Request) {
   try {
     const user = await getCurrentUser();
 
@@ -114,3 +115,5 @@ export async function POST(request: Request) {
     );
   }
 }
+
+export const POST = withSupportAudit(POSTHandler);

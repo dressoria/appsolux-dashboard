@@ -1,10 +1,11 @@
+import { withSupportAudit } from "@/lib/core/support-route-audit";
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { getCurrentTenant } from "@/lib/tenant/current-tenant";
 import { gateModuleApiAccess } from "@/lib/core/capabilities";
 import { getPhysicalCountById, updateCountItem } from "@/lib/core/inventory-physical-counts";
 
-export async function GET(
+async function GETHandler(
   _req: NextRequest,
   { params }: { params: Promise<{ countId: string }> },
 ) {
@@ -20,7 +21,7 @@ export async function GET(
   return NextResponse.json(pc);
 }
 
-export async function PATCH(
+async function PATCHHandler(
   req: NextRequest,
   { params }: { params: Promise<{ countId: string }> },
 ) {
@@ -39,3 +40,6 @@ export async function PATCH(
   const item = await updateCountItem(tenant.id, countId, body.productId, body.countedQuantity);
   return NextResponse.json(item);
 }
+
+export const GET = withSupportAudit(GETHandler);
+export const PATCH = withSupportAudit(PATCHHandler);

@@ -166,7 +166,7 @@ test("G: configuration preserves fiscal setup, signature and automation URLs", (
     );
   assert.ok(
     SRI_CONFIGURATION_NAVIGATION.some(
-      (i) => i.href === "/facturacion/configuration",
+      (i) => (i.href as string) === "/facturacion/automations",
     ),
   );
   const client = readFileSync(

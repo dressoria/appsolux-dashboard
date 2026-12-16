@@ -87,19 +87,14 @@ export function TreasuryImport({
     }
   }
   function template() {
-    const content =
-      kind === "obligations"
-        ? `${columns.join(",")}\nRECEIVABLE,1790012345001,Cliente existente,DOC-001,2026-10-01,2026-10-31,100.00,80.00,Saldo inicial\n`
-        : `${columns.join(",")}\n2026-10-01,Deposito,REF-001,100.00,IN\n`;
+    if (kind === "obligations") { const anchor = document.createElement("a"); anchor.href = "/api/treasury/obligations/import/template?format=csv"; anchor.download = "plantilla_obligaciones.csv"; anchor.click(); return; }
+    const content = `${columns.join(",")}\n2026-10-01,Deposito,REF-001,100.00,IN\n`;
     const url = URL.createObjectURL(
       new Blob(["\uFEFF", content], { type: "text/csv;charset=utf-8" }),
     );
     const anchor = document.createElement("a");
     anchor.href = url;
-    anchor.download =
-      kind === "obligations"
-        ? "plantilla_obligaciones.csv"
-        : "plantilla_estado_bancario.csv";
+    anchor.download = "plantilla_estado_bancario.csv";
     anchor.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
@@ -137,7 +132,8 @@ export function TreasuryImport({
             }}
           />
         </label>
-        <Button disabled={busy || !file} onClick={upload}>
+        {kind === "obligations" && <div className="flex flex-wrap gap-3 text-sm"><a download href="/api/treasury/obligations/import/template?format=xlsx" className="underline">Plantilla XLSX</a><a download href="/api/treasury/obligations/import/export?format=xlsx" className="underline">Exportar saldos importables XLSX</a><a download href="/api/treasury/obligations/import/export?format=csv" className="underline">Exportar saldos importables CSV</a></div>}
+      <Button disabled={busy || !file} onClick={upload}>
           Validar y previsualizar
         </Button>
         <Button variant="outline" onClick={template}>

@@ -47,9 +47,16 @@ import {
 } from "./reconciliation";
 import { allocateNewPayment, linkNewPurchasePayable } from "./integration";
 import { id, pageParams, dec, money, TreasuryError } from "./domain";
+import { obligationFile } from "./import-files";
+import { boundedJson, boundedForm } from "@/lib/core/tabular-file";
 import type { Actor } from "./db";
 import { hasPermission } from "@/lib/auth/permissions";
-import { gateModuleApiAccess } from "@/lib/core/capabilities";
+import {
+  gateModuleApiAccess,
+  getTenantCommercialPlan,
+  checkModuleAccess,
+} from "@/lib/core/capabilities";
+import { treasuryApiAccess } from "@/config/treasury-access";
 
 const dependencies = {
   permit: async (actor: Actor, write: boolean) => {
@@ -81,19 +88,6 @@ const headers = { "Cache-Control": "private, no-store, max-age=0" };
 function json(data: unknown, status = 200) {
   return NextResponse.json(data, { status, headers });
 }
-const BASIC_TREASURY_PATHS = new Set([
-  "summary",
-  "options",
-  "cash/accounts",
-  "cash/movements",
-  "cash/sessions",
-  "sources",
-  "sources/allocate",
-]);
-function isBasicTreasuryPath(path: string): boolean {
-  return BASIC_TREASURY_PATHS.has(path);
-}
-
 export async function treasuryApi(
   request: NextRequest,
   path: string,
@@ -104,18 +98,71 @@ export async function treasuryApi(
     const actor = await services.authorize();
     if (!actor) return json({ error: "Sesión requerida." }, 401);
     if (!await services.permit(actor, request.method !== "GET")) return json({ error: "No tiene permiso para esta operación de Tesorería." }, 403);
-    if (!isBasicTreasuryPath(path)) {
-      const gate = await gateModuleApiAccess(actor.tenantId, "treasury");
-      if (gate) return NextResponse.json(gate.body, { status: gate.status });
+    const accessLevel = treasuryApiAccess(path);
+
+    if (accessLevel !== "basic") {
+      const gate = await gateModuleApiAccess(
+        actor.tenantId,
+        accessLevel === "enterprise"
+          ? "advanced_treasury"
+          : "treasury",
+      );
+
+      if (gate) return json(gate.body, gate.status);
     }
     const params = request.nextUrl.searchParams;
     if (request.method === "GET") {
+      if (["obligations/import/template", "obligations/import/export"].includes(path)) {
+        const format = params.get("format") === "xlsx" ? "xlsx" : "csv";
+        const buffer = await obligationFile(actor.tenantId, format, path.endsWith("template"));
+        return new Response(new Uint8Array(buffer), { headers: { ...headers, "Content-Type": format === "csv" ? "text/csv;charset=utf-8" : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Content-Disposition": `attachment; filename="facturom-saldos-iniciales.${format}"` } });
+      }
       const statement = path.match(/^statements\/(customers|suppliers)\/([a-zA-Z0-9_-]+)$/);
       if (statement) return json(await partyStatement(actor, statement[1] === "customers" ? "CUSTOMER" : "SUPPLIER", id(statement[2]), params));
-      if (path === "summary")
-        return json(await treasurySummary(actor.tenantId));
-      if (path === "options")
-        return json({ ...await treasuryOptions(actor.tenantId, params), canManage: await services.permit(actor, true) });
+      if (path === "summary") {
+        const plan = await getTenantCommercialPlan(actor.tenantId);
+        const advanced = checkModuleAccess(
+          plan, "advanced_treasury"
+        ).allowed;
+        const portfolio = checkModuleAccess(
+          plan, "treasury"
+        ).allowed;
+
+        const summary = await treasurySummary(actor.tenantId);
+
+        if (advanced) return json(summary);
+
+        return json({
+          cash: summary.cash,
+          banks: "0.00",
+          pendingCards: "0.00",
+          receivables: portfolio ? summary.receivables : "0.00",
+          payables: portfolio ? summary.payables : "0.00",
+          customerAdvances: portfolio
+            ? summary.customerAdvances : "0.00",
+          supplierAdvances: portfolio
+            ? summary.supplierAdvances : "0.00",
+          dueChecks: 0,
+        });
+      }
+      if (path === "options") {
+        const plan = await getTenantCommercialPlan(actor.tenantId);
+
+        return json({
+          ...await treasuryOptions(actor.tenantId, params, {
+            advancedTreasury: checkModuleAccess(
+              plan, "advanced_treasury"
+            ).allowed,
+            suppliers: checkModuleAccess(
+              plan, "suppliers"
+            ).allowed,
+            accounting: checkModuleAccess(
+              plan, "accounting"
+            ).allowed,
+          }),
+          canManage: await services.permit(actor, true),
+        });
+      }
       if (["cash/accounts", "banks", "cards"].includes(path))
         return json(
           await listAccounts(
@@ -169,10 +216,21 @@ export async function treasuryApi(
         );
       }
       if (path === "sources") {
+        const plan = await getTenantCommercialPlan(actor.tenantId);
+        const advanced = checkModuleAccess(
+          plan, "advanced_treasury"
+        ).allowed;
+        const purchasesAllowed = checkModuleAccess(
+          plan, "purchases"
+        ).allowed;
+
         const db = getPrismaClient(),
           pagination = pageParams(params);
         const activation = await db.treasuryAccount.findFirst({
-          where: { tenantId: actor.tenantId },
+          where: {
+            tenantId: actor.tenantId,
+            ...(advanced ? {} : { type: "CASH" as const }),
+          },
           orderBy: { createdAt: "asc" },
           select: { createdAt: true },
         });
@@ -183,7 +241,12 @@ export async function treasuryApi(
             where: {
               createdAt: { gte: activation.createdAt },
               amount: { gt: 0 },
-              method: { in: ["cash", "transfer", "deposit", "card", "credit_card", "debit_card"] },
+              method: {
+                in: advanced
+                  ? ["cash", "transfer", "deposit", "card", "credit_card", "debit_card"]
+                  : ["cash"],
+              },
+              reversedAt: null,
               sale: {
                 tenantId: actor.tenantId,
                 origin: "NORMAL",
@@ -204,7 +267,10 @@ export async function treasuryApi(
             where: {
               createdAt: { gte: activation.createdAt },
               amount: { gt: 0 },
-              method: { in: ["cash", "transfer"] },
+              method: {
+                in: advanced ? ["cash", "transfer"] : ["cash"],
+              },
+              reversedAt: null,
               purchaseDocument: {
                 tenantId: actor.tenantId,
                 origin: "MANUAL",
@@ -240,12 +306,14 @@ export async function treasuryApi(
         ]);
         return json({
           sales,
-          purchases,
+          purchases: purchasesAllowed ? purchases : [],
           hasMore:
             sales.length === pagination.pageSize ||
-            purchases.length === pagination.pageSize ||
-            unlinked.length === pagination.pageSize,
-          unlinkedPurchases: unlinked
+            (purchasesAllowed && (
+              purchases.length === pagination.pageSize ||
+              unlinked.length === pagination.pageSize
+            )),
+          unlinkedPurchases: (purchasesAllowed ? unlinked : [])
             .map((p) => ({
               id: p.id,
               supplierName: p.supplierName,
@@ -276,14 +344,14 @@ export async function treasuryApi(
       if (
         request.headers.get("content-type")?.includes("multipart/form-data")
       ) {
-        const form = await request.formData();
+        const form = await boundedForm(request);
         const file = form.get("file");
         if (!(file instanceof File))
           throw new TreasuryError("Selecciona un archivo CSV o XLSX.");
         rows = await readImportFile(file);
         reconciliationId = form.get("reconciliationId");
       } else {
-        const body = await request.json();
+        const body = await boundedJson(request);
         if (!body || typeof body !== "object" || Array.isArray(body))
           throw new TreasuryError("Preview inválido.");
         rows = readRows(body.rows);
@@ -295,10 +363,106 @@ export async function treasuryApi(
           : await statementPreview(actor.tenantId, id(reconciliationId), rows),
       );
     }
-    const body: unknown = await request.json();
+    const body: unknown = await boundedJson(request);
     if (!body || typeof body !== "object" || Array.isArray(body))
       throw new TreasuryError("Solicitud inválida.");
     const input = body as Record<string, unknown>;
+
+    const sharedMoneyOperation =
+      path === "sources/allocate" ||
+      path === "sources/create-payable" ||
+      path === "obligations/batch" ||
+      /^obligations\/payments\/[^/]+\/reverse$/.test(path) ||
+      /^(receivables|payables)\/[^/]+\/(collect|pay)$/.test(path) ||
+      path === "advances/customers" ||
+      path === "advances/suppliers";
+
+    if (sharedMoneyOperation) {
+      const plan = await getTenantCommercialPlan(actor.tenantId);
+      const advanced = checkModuleAccess(
+        plan, "advanced_treasury"
+      ).allowed;
+
+      if (
+        path === "sources/allocate" &&
+        input.kind === "PURCHASE"
+      ) {
+        const gate = await gateModuleApiAccess(
+          actor.tenantId,
+          "purchases",
+        );
+
+        if (gate) return json(gate.body, gate.status);
+      }
+
+      if (!advanced) {
+        if (input.accountId !== undefined) {
+          const account = await getPrismaClient()
+            .treasuryAccount.findFirst({
+              where: {
+                id: id(input.accountId),
+                tenantId: actor.tenantId,
+                type: "CASH",
+                active: true,
+              },
+              select: { id: true },
+            });
+
+          if (!account) {
+            return json({
+              error: "La operación requiere una cuenta de caja autorizada.",
+            }, 403);
+          }
+        }
+
+        if (
+          input.method !== undefined &&
+          input.method !== "cash"
+        ) {
+          return json({
+            error: "La gestión bancaria y de tarjetas requiere el plan Empresarial.",
+          }, 403);
+        }
+
+        const reversal = path.match(
+          /^obligations\/payments\/([^/]+)\/reverse$/,
+        );
+
+        if (reversal) {
+          const movement = await getPrismaClient()
+            .treasuryMovement.findFirst({
+              where: {
+                id: id(reversal[1]),
+                tenantId: actor.tenantId,
+                account: {
+                  tenantId: actor.tenantId,
+                  type: "CASH",
+                },
+              },
+              select: { id: true },
+            });
+
+          if (!movement) {
+            return json({
+              error: "El movimiento no corresponde a una caja autorizada.",
+            }, 403);
+          }
+        }
+      }
+    }
+
+
+    if (
+      ["cash/accounts", "banks", "cards"].includes(path) &&
+      input.accountingAccountId !== undefined
+    ) {
+      const gate = await gateModuleApiAccess(
+        actor.tenantId,
+        "accounting",
+      );
+
+      if (gate) return json(gate.body, gate.status);
+    }
     if (request.method === "POST" && path === "banks/reconciliations/unmatch") return json(await unmatchStatement(actor, input));
     const bankConfirmation = path.match(/^banks\/movements\/([a-zA-Z0-9_-]+)\/confirm$/);
     if (request.method === "POST" && bankConfirmation) return json(await confirmPendingBankMovement(actor, id(bankConfirmation[1]), input));
@@ -334,8 +498,21 @@ export async function treasuryApi(
         ),
       );
     if (path === "banks/transfers") return json(await transfer(actor, input));
-    if (path === "movements/reverse")
-      return json(await reverseManualMovement(actor, input));
+    if (path === "movements/reverse") {
+      const plan = await getTenantCommercialPlan(actor.tenantId);
+      const allowAdvancedTreasury = checkModuleAccess(
+        plan,
+        "advanced_treasury",
+      ).allowed;
+
+      return json(
+        await reverseManualMovement(
+          actor,
+          input,
+          allowAdvancedTreasury,
+        ),
+      );
+    }
     if (path === "checks") return json(await createCheck(actor, input));
     if (path === "receivables" || path === "payables")
       return json(
@@ -369,8 +546,18 @@ export async function treasuryApi(
       );
     if (path === "cards/transactions")
       return json(await createCardCollection(actor, input));
-    if (path === "sources/allocate")
-      return json(await allocateNewPayment(actor, input));
+    if (path === "sources/allocate") {
+      const plan = await getTenantCommercialPlan(actor.tenantId);
+
+      return json(await allocateNewPayment(actor, input, {
+        advancedTreasury: checkModuleAccess(
+          plan, "advanced_treasury"
+        ).allowed,
+        purchases: checkModuleAccess(
+          plan, "purchases"
+        ).allowed,
+      }));
+    }
     if (path === "sources/create-payable")
       return json(await linkNewPurchasePayable(actor, input));
     const obligation = path.match(

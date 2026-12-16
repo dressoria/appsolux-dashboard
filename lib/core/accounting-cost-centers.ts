@@ -28,6 +28,12 @@ export async function createCostCenter(
   },
 ) {
   const prisma = getPrismaClient();
+  if (data.parentId) {
+    const parent = await prisma.accountingCostCenter.findFirst({
+      where: { id: data.parentId, tenantId, active: true },
+    });
+    if (!parent) throw new Error("Centro superior inválido.");
+  }
   return prisma.accountingCostCenter.create({
     data: {
       tenantId,
@@ -47,7 +53,7 @@ export async function updateCostCenter(
 ) {
   const prisma = getPrismaClient();
   return prisma.accountingCostCenter.update({
-    where: { id },
+    where: { id, tenantId },
     data: {
       ...(data.name !== undefined && { name: data.name }),
       ...(data.description !== undefined && { description: data.description }),

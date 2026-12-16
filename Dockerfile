@@ -18,10 +18,16 @@ COPY . .
 # Generate Prisma client for the Linux/musl target
 RUN npx prisma generate
 
+ARG NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY
+ARG NEXT_PUBLIC_APP_URL
+ARG APPSOLUX_AUTH_PROVIDER=clerk
+ENV NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=$NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY
+ENV NEXT_PUBLIC_APP_URL=$NEXT_PUBLIC_APP_URL
+ENV APPSOLUX_AUTH_PROVIDER=$APPSOLUX_AUTH_PROVIDER
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV NODE_ENV=production
 
-RUN npm run build
+RUN NODE_OPTIONS=--max-old-space-size=3072 npm run build -- --webpack
 
 
 # ── Stage 3: Production runtime ───────────────────────────────────────────────

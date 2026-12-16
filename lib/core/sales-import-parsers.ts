@@ -1,102 +1,17 @@
+import { parseProductTax } from "./inventory-product-input";
 /**
  * Robust money and date parsers for Ecuador/Excel sales import.
  */
 
 // ── Money Parser ────────────────────────────────────────────────────────────
 
+import { parseFlexibleNumber, parseFlexibleDate } from "./import-export-contracts";
 export function parseMoney(raw: unknown): number | null {
-  if (typeof raw === "number") {
-    return Number.isFinite(raw) && raw >= 0 ? raw : null;
-  }
-  if (raw == null) return null;
-
-  let str = String(raw).trim();
-  if (!str) return null;
-
-  // Remove currency symbols and whitespace
-  str = str.replace(/[$\s]/g, "");
-
-  // Detect format:
-  // European: 1.234,56  (dot as thousands, comma as decimal)
-  // US:       1,234.56  (comma as thousands, dot as decimal)
-  // Simple:   15,00 or 15.00
-
-  const lastComma = str.lastIndexOf(",");
-  const lastDot = str.lastIndexOf(".");
-
-  if (lastComma > lastDot) {
-    // Comma is the decimal separator (European: 1.234,56 or just 15,00)
-    str = str.replace(/\./g, "").replace(",", ".");
-  } else if (lastDot > lastComma) {
-    // Dot is the decimal separator (US: 1,234.56 or just 15.00)
-    str = str.replace(/,/g, "");
-  } else {
-    // No decimal separator or both absent — just clean commas
-    str = str.replace(/,/g, "");
-  }
-
-  const val = Number(str);
-  if (!Number.isFinite(val) || val < 0) return null;
-  return val;
+  if (raw == null || raw === "") return null;
+  try { return parseFlexibleNumber(raw, "Importe"); } catch { return null; }
 }
-
-// ── Date Parser ─────────────────────────────────────────────────────────────
-
-const TZ_OFFSET = "-05:00"; // America/Guayaquil
-
-function isExcelDate(value: unknown): value is number {
-  return typeof value === "number" && value > 25000 && value < 60000;
-}
-
-function fromExcelDate(serial: number): Date {
-  const utcDays = Math.floor(serial) - 25569;
-  const utcMs = utcDays * 86400000;
-  return new Date(utcMs);
-}
-
-function parseYear(y: string): number {
-  const n = Number(y);
-  if (y.length === 2) return n < 50 ? 2000 + n : 1900 + n;
-  return n;
-}
-
 export function parseImportDate(raw: unknown): Date | null {
-  if (raw instanceof Date) {
-    return Number.isNaN(raw.getTime()) ? null : raw;
-  }
-
-  if (isExcelDate(raw)) {
-    const d = fromExcelDate(raw);
-    return Number.isNaN(d.getTime()) ? null : d;
-  }
-
-  if (raw == null) return null;
-  const str = String(raw).trim();
-  if (!str) return null;
-
-  // DD/MM/YY HH:MM or DD/MM/YYYY HH:MM:SS
-  const dtMatch = str.match(
-    /^(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{2,4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?$/,
-  );
-  if (dtMatch) {
-    const day = dtMatch[1].padStart(2, "0");
-    const month = dtMatch[2].padStart(2, "0");
-    const year = parseYear(dtMatch[3]);
-    const hh = (dtMatch[4] ?? "00").padStart(2, "0");
-    const mm = (dtMatch[5] ?? "00").padStart(2, "0");
-    const ss = (dtMatch[6] ?? "00").padStart(2, "0");
-    const d = new Date(`${year}-${month}-${day}T${hh}:${mm}:${ss}${TZ_OFFSET}`);
-    if (!Number.isNaN(d.getTime())) return d;
-  }
-
-  // ISO YYYY-MM-DD
-  const isoMatch = str.match(/^(\d{4})-(\d{2})-(\d{2})/);
-  if (isoMatch) {
-    const d = new Date(`${isoMatch[1]}-${isoMatch[2]}-${isoMatch[3]}T00:00:00${TZ_OFFSET}`);
-    if (!Number.isNaN(d.getTime())) return d;
-  }
-
-  return null;
+  try { return parseFlexibleDate(raw); } catch { return null; }
 }
 
 // ── Document Number Validator ───────────────────────────────────────────────
@@ -163,21 +78,8 @@ export function normalizeIdentificationType(raw: string): string {
 
 // ── Tax Type Normalizer ─────────────────────────────────────────────────────
 
-export function parseTaxRate(raw: string): { taxRate: number; taxCategory: string | null } {
-  const str = raw.trim().toLowerCase().replace("%", "");
-
-  if (str === "no objeto" || str === "no_objeto") {
-    return { taxRate: 0, taxCategory: "NO_OBJETO_DE_IMPUESTO" };
-  }
-  if (str === "exento" || str === "exento iva") {
-    return { taxRate: 0, taxCategory: "EXENTO_DE_IVA" };
-  }
-
-  const rate = Number(str);
-  if (Number.isFinite(rate) && rate >= 0) {
-    if (rate === 0) return { taxRate: 0, taxCategory: "IVA_0" };
-    return { taxRate: rate, taxCategory: `IVA_${rate}` };
-  }
-
-  return { taxRate: 0, taxCategory: null };
+export function parseTaxRate(raw: string): { taxRate: number; taxCategory: string } {
+  const normalized = raw.trim().toUpperCase().replace(/\s+/g, "_");
+  const alias = normalized === "NO_OBJETO_DE_IMPUESTO" || normalized === "NO_OBJETO" ? "NON_OBJECT" : normalized === "EXENTO_IVA" || normalized === "EXENTO_DE_IVA" || normalized === "EXENTO" ? "EXEMPT" : normalized.replace(/^IVA_?/, "");
+  return parseProductTax(alias);
 }

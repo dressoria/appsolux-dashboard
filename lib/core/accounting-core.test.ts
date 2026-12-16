@@ -21,12 +21,7 @@ test("A-02 – Accounting group has 'Reportes contables' submenu", async () => {
   const { buildSidebarNavigation } = await import(
     "@/components/appsolux/layout/sidebar"
   );
-  const groups = buildSidebarNavigation({
-    canUseAdvancedErp: true,
-    canAccessAiInvoicing: false,
-    activeTenantModeName: "facturacion",
-    moduleLabel: "Facturación",
-  } as never);
+  const groups = buildSidebarNavigation({} as never, "ENTERPRISE");
   const accounting = groups.find((g) => g.key === "accounting");
   assert.ok(accounting, "Accounting group must exist");
   const reportSubmenu = accounting.items.find(
@@ -42,12 +37,7 @@ test("A-03 – Ventas and Compras are still submenus under Transacciones", async
   const { buildSidebarNavigation } = await import(
     "@/components/appsolux/layout/sidebar"
   );
-  const groups = buildSidebarNavigation({
-    canUseAdvancedErp: true,
-    canAccessAiInvoicing: false,
-    activeTenantModeName: "facturacion",
-    moduleLabel: "Facturación",
-  } as never);
+  const groups = buildSidebarNavigation({} as never, "PLUS");
   const transactions = groups.find((g) => g.key === "transactions");
   assert.ok(transactions);
   const ventas = transactions.items.find(
@@ -583,7 +573,6 @@ test("AQ-01 – Migration SQL does NOT modify existing applied migrations", asyn
     "20261013150000",
   ];
   for (const m of protectedMigrations) {
-    const dir = `./prisma/migrations/${m}`;
     const pattern = fs.readdirSync("./prisma/migrations/").find((d: string) => d.startsWith(m));
     if (pattern) {
       assert.ok(true, `Migration ${m} exists and was not modified`);
@@ -613,12 +602,7 @@ test("AT-01 – Sidebar icon types include book-open for accounting", async () =
   const { buildSidebarNavigation } = await import(
     "@/components/appsolux/layout/sidebar"
   );
-  const groups = buildSidebarNavigation({
-    canUseAdvancedErp: true,
-    canAccessAiInvoicing: false,
-    activeTenantModeName: "facturacion",
-    moduleLabel: "Facturación",
-  } as never);
+  const groups = buildSidebarNavigation({} as never, "ENTERPRISE");
   const accounting = groups.find((g) => g.key === "accounting");
   assert.ok(accounting);
   assert.equal(accounting.icon, "book-open");

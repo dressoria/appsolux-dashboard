@@ -2,17 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import fs from "node:fs";
 
-import {
-  processImportRows,
-  revalidateRows,
-  DEFAULT_EMAIL,
-  DEFAULT_PHONE,
-  DEFAULT_ADDRESS,
-  DEFAULT_COUNTRY,
-  MAX_IMPORT_ROWS,
-  type CustomerImportRow,
-  type ImportPreviewRow,
-} from "./customer-import.ts";
+import { processImportRows, revalidateRows, DEFAULT_EMAIL, DEFAULT_PHONE, DEFAULT_ADDRESS, DEFAULT_COUNTRY, MAX_IMPORT_ROWS, type CustomerImportRow } from "./customer-import.ts";
 
 const customerColumns = ["identificationType", "identification", "name", "tradeName", "email", "phone", "address", "country", "province", "city", "parish", "sector", "zone", "customerType", "customerOrigin", "groupName", "notes"] as const;
 
@@ -68,32 +58,32 @@ test("X-C: duplicate within file → first READY, second SKIP_DUPLICATE_FILE", (
   assert.equal(result.counts.skipDuplicateFile, 1);
 });
 
-test("X-D: empty email receives default", () => {
+test("X-D: empty email remains empty", () => {
   const rows = [makeRow({ email: "" })];
   const result = processImportRows(rows, new Set());
   assert.equal(result.rows[0].data.email, DEFAULT_EMAIL);
-  assert.ok(result.rows[0].autofilledFields.includes("email"));
+  assert.ok(!result.rows[0].autofilledFields.includes("email"));
 });
 
-test("X-E: empty phone receives 9999999999", () => {
+test("X-E: empty phone remains empty", () => {
   const rows = [makeRow({ phone: "" })];
   const result = processImportRows(rows, new Set());
   assert.equal(result.rows[0].data.phone, DEFAULT_PHONE);
-  assert.ok(result.rows[0].autofilledFields.includes("phone"));
+  assert.ok(!result.rows[0].autofilledFields.includes("phone"));
 });
 
-test("X-F: empty address receives SIN DIRECCIÓN", () => {
+test("X-F: empty address remains empty", () => {
   const rows = [makeRow({ address: "" })];
   const result = processImportRows(rows, new Set());
   assert.equal(result.rows[0].data.address, DEFAULT_ADDRESS);
-  assert.ok(result.rows[0].autofilledFields.includes("address"));
+  assert.ok(!result.rows[0].autofilledFields.includes("address"));
 });
 
-test("X-G: empty country receives Ecuador", () => {
+test("X-G: empty country remains empty", () => {
   const rows = [makeRow({ country: "" })];
   const result = processImportRows(rows, new Set());
   assert.equal(result.rows[0].data.country, DEFAULT_COUNTRY);
-  assert.ok(result.rows[0].autofilledFields.includes("country"));
+  assert.ok(!result.rows[0].autofilledFields.includes("country"));
 });
 
 test("X-H: empty name + tradeName present → uses tradeName", () => {
@@ -180,7 +170,7 @@ test("X-Q: exclude NEEDS_REVIEW row → not blocking", () => {
   assert.equal(result.counts.needsReview, 1);
   assert.equal(result.counts.ready, 1);
 
-  result.rows[1].status = "EXCLUDED" as any;
+  result.rows[1].status = "EXCLUDED";
   result.rows[1].selectedForImport = false;
   const revalidated = revalidateRows(result.rows, new Set());
   const excluded = revalidated.rows[1];
@@ -223,7 +213,7 @@ test("X-T: SKIP_EXISTING rows not selected for import", () => {
 test("X-U: EXCLUDED rows not selected for import (via revalidateRows)", () => {
   const rows = [makeRow({ identification: "1790012345001" })];
   const result = processImportRows(rows, new Set());
-  result.rows[0].status = "EXCLUDED" as any;
+  result.rows[0].status = "EXCLUDED";
   result.rows[0].selectedForImport = false;
   const revalidated = revalidateRows(result.rows, new Set());
   assert.equal(revalidated.rows[0].selectedForImport, false);
@@ -280,7 +270,7 @@ test("X-Z: plan limit would be checked (count test)", () => {
 });
 
 test("X-AA: unexpected error row data preserved in result", () => {
-  const rows = [makeRow({ identificationType: "INVALID_TYPE" as any, identification: "12345" })];
+  const rows = [makeRow({ identificationType: "INVALID_TYPE", identification: "12345" })];
   const result = processImportRows(rows, new Set());
   assert.equal(result.rows[0].status, "NEEDS_REVIEW");
   assert.ok(result.rows[0].issues.length > 0);
@@ -339,7 +329,7 @@ test("X-AG: successful result triggers router.refresh (structural — confirmed 
 });
 
 test("X-AH: multiple errors appear per row", () => {
-  const rows = [makeRow({ identificationType: "", identification: "", name: "" })];
+  const rows = [makeRow({ identificationType: "INVALID", identification: "123", name: "" })];
   const result = processImportRows(rows, new Set());
   assert.ok(result.rows[0].issues.length >= 2);
 });
@@ -357,10 +347,10 @@ test("X-File-02: customer-import.ts exports revalidateRows", () => {
 });
 
 test("X-File-03: customer-import.ts exports constants", () => {
-  assert.equal(DEFAULT_EMAIL, "systemworkfacturaelectronica@gmail.com");
-  assert.equal(DEFAULT_PHONE, "9999999999");
-  assert.equal(DEFAULT_ADDRESS, "SIN DIRECCIÓN");
-  assert.equal(DEFAULT_COUNTRY, "Ecuador");
+  assert.equal(DEFAULT_EMAIL, "");
+  assert.equal(DEFAULT_PHONE, "");
+  assert.equal(DEFAULT_ADDRESS, "");
+  assert.equal(DEFAULT_COUNTRY, "");
   assert.equal(MAX_IMPORT_ROWS, 2000);
 });
 
@@ -403,24 +393,24 @@ test("X-File-11: customer-admin.tsx has importing guard", () => {
 });
 
 test("X-File-12: confirm endpoint uses transaction", () => {
-  const src = read("app/api/basic/customers/import/confirm/route.ts");
+  const src = read("lib/core/people-import-confirm.ts");
   assert.ok(src.includes("$transaction"));
 });
 
 test("X-File-13: confirm endpoint checks plan limits", () => {
-  const src = read("app/api/basic/customers/import/confirm/route.ts");
+  const src = read("lib/core/people-import-confirm.ts");
   assert.ok(src.includes("getLimit"));
   assert.ok(src.includes("isUnlimitedCommercialVolume"));
 });
 
 test("X-File-14: confirm endpoint skips existing during race condition", () => {
-  const src = read("app/api/basic/customers/import/confirm/route.ts");
+  const src = read("lib/core/people-import-confirm.ts");
   assert.ok(src.includes("skippedExisting"));
-  assert.ok(src.includes("findFirst"));
+  assert.ok(src.includes("findMany"));
 });
 
 test("X-File-15: preview endpoint enforces MAX_IMPORT_ROWS", () => {
-  const src = read("app/api/basic/customers/import/preview/route.ts");
+  const src = read("lib/core/customer-import.ts") + read("lib/core/tabular-file.ts");
   assert.ok(src.includes("MAX_IMPORT_ROWS"));
 });
 
@@ -433,7 +423,7 @@ test("X-File-16: validate endpoint exists and revalidates", () => {
 test("X-File-17: template has instructions sheet", () => {
   const src = read("app/api/basic/customers/import/template/route.ts");
   assert.ok(src.includes("Instrucciones"));
-  assert.ok(src.includes("systemworkfacturaelectronica@gmail.com"));
+  assert.ok(!src.includes("systemworkfacturaelectronica@gmail.com"));
 });
 
 test("X-File-18: UI shows status badges", () => {

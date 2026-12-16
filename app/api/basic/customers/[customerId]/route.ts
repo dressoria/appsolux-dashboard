@@ -1,3 +1,4 @@
+import { withSupportAudit } from "@/lib/core/support-route-audit";
 import { NextResponse } from "next/server";
 
 import { getCurrentUser } from "@/lib/auth/current-user";
@@ -34,7 +35,7 @@ function getStrings(body: Record<string, unknown>, key: string) {
     : undefined;
 }
 
-export async function PATCH(request: Request, context: RouteContext) {
+async function PATCHHandler(request: Request, context: RouteContext) {
   try {
     const user = await getCurrentUser();
 
@@ -138,7 +139,7 @@ export async function PATCH(request: Request, context: RouteContext) {
   }
 }
 
-export async function DELETE(_request: Request, context: RouteContext) {
+async function DELETEHandler(_request: Request, context: RouteContext) {
   try {
     const user = await getCurrentUser();
     if (!user)
@@ -182,3 +183,6 @@ export async function DELETE(_request: Request, context: RouteContext) {
     );
   }
 }
+
+export const PATCH = withSupportAudit(PATCHHandler);
+export const DELETE = withSupportAudit(DELETEHandler);

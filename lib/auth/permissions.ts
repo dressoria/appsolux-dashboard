@@ -115,6 +115,7 @@ export function hasPermission(
   user: AppsoluxUser,
   permission: AppsoluxPermission
 ) {
+  if (user.supportSession) return Boolean(user.permissions?.includes(permission));
   return (
     getRolePermissions(user.role).includes(permission) ||
     Boolean(user.permissions?.includes(permission))

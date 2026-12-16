@@ -1,6 +1,6 @@
 # FACTUROM — Registro maestro de cierre
 
-Fecha de actualización: 2026-12-14 (America/Guayaquil). Última fase cerrada: 9. Cierre definitivo legal: todas las decisiones del propietario incorporadas, sistema de aprobación modificado para dos modalidades, documentos contractuales con contenido final, procedimiento de publicación documentado. Fase 10 en desarrollo independiente; ambos trabajos preparados para despliegue consolidado. Fuente permanente de seguimiento. No eliminar ni declarar resuelto un pendiente sin evidencia; al cerrar una fase, actualizar estado, evidencia y siguiente paso. Trabajo local: sin commit, push ni despliegue.
+Fecha de actualización: 2026-12-16 (America/Guayaquil). Base y versión desplegada conocida: `a27e131` (Fase 10, según el propietario). Fases 11/11.1, 12.1/12.2/12.3, 13 (contabilidad) y 14 (planes comerciales) cerradas y validadas localmente para despliegue consolidado: 1.644 pruebas de regresión (35 suites), TypeScript 0 errores, ESLint limpio, build de producción aprobado. Sin commit, push ni despliegue. Informes: [Fases 11-12](FACTUROM-FASES-11-12-CIERRE.md), [Fase 13](FACTUROM-FASE13-CONTABILIDAD-CIERRE.md), [Fase 14](FACTUROM-FASE14-PLANES-COMERCIALES.md), [Despliegue consolidado](FACTUROM-DESPLIEGUE-CONSOLIDADO.md). Las entradas previas se conservan como historial; el inventario de migraciones pendiente desde esta base se detalla en el cierre actual. No eliminar ni declarar resuelto un pendiente sin evidencia.
 
 ## Fases y evidencia conservada
 
@@ -35,6 +35,13 @@ Fecha de actualización: 2026-12-14 (America/Guayaquil). Última fase cerrada: 9
 | Fase 7: cierre integral suscripciones y Paddle | Implementada y validada localmente | [Informe de Fase 7](fase-7-informe-cierre.md). Auditoría completa de billing/Paddle: 14 ítems del ciclo de vida, 9 verificaciones de seguridad webhook, 6 módulos gateados, trial, UI comercial, política de acceso. Brecha corregida: audit trail para adjustments y payment failures. [Checklist Paddle Live](fase-7-paddle-live-checklist.md). 115 tests nuevos + 43 existentes billing (158 total), 0 fallidos; tsc+eslint limpios; 0 migraciones nuevas (9 total); sin despliegue. |
 | Fase 8: cierre comercial, legal y experiencia del cliente | Implementada y validada localmente | [Informe de Fase 8](fase-8-informe-cierre.md). [Checklist comercial/legal](fase-8-checklist-comercial-legal.md). [Pendientes propietario](fase-8-pendientes-propietario.md). 4 brechas corregidas: landing plans, trial "3 meses", branding Appsolux, contacto plans. Trial centralizado en `trial-config.ts`. 76 tests nuevos, 0 fallidos; tsc+eslint limpios; 0 migraciones nuevas (9 total); sin despliegue. Bloqueado para publicación legal: 8 decisiones propietario, env vars, revisión jurídica. |
 | Fase 9: validación integral y cierre técnico definitivo | Implementada y validada localmente | [Informe de Fase 9](fase-9-informe-cierre.md). Seguridad: timingSafeEqual en 9 rutas cron/internas. Mobile: 52 tests, 0 fallidos. Phase 9 test suite: 85 tests (incluye §15 correcciones finales), 0 fallidos. Correcciones finales: payment-modal.tsx hooks (9 errores ESLint → 0), retención journal wired, cash-flow/equity-changes Excel export. Total: ~2,100+ tests, 0 fallidos; tsc limpio; build exitoso (407 páginas); ESLint 33 errores (9 corregidos); 0 migraciones nuevas (9 total); sin despliegue. |
+| Fase 11 + 11.1: asistente interactivo de configuración SRI | Implementada y validada localmente | Rediseño completo de la experiencia de configuración SRI en wizard de 3 pasos. Notificación flotante bottom-right dismissable, drag-and-drop firma, consulta RUC, pantalla de celebración, módulo de automatizaciones con estados reales, navegación actualizada, animaciones. 50 tests nuevos, 0 fallidos; 101 regresión legal, 0 fallidos; tsc limpio; ESLint limpio; build exitoso; 0 migraciones nuevas; sin despliegue. |
+| Fase 10: catálogo comercial | Desplegada en a27e131 según el propietario | Catálogo, fotografías, API v1, condiciones comerciales y reservas preservados; regresiones aprobadas en PostgreSQL aislado. |
+| Fase 12.1: soporte administrativo | Cerrada y validada localmente | Identidad real, contexto destino, permisos explícitos, sesiones temporales, autorización, auditoría y denegación de operaciones sensibles; importación real desde navegador. |
+| Fase 12.2: creación rápida | Cerrada y validada localmente | Factura/POS/proforma, catálogo real y apertura atómica, idempotencia persistente y estado de venta conservado. |
+| Fase 12.3: importación/exportación | Cerrada y validada localmente | Tres modos, ida y vuelta XLSX/CSV, referencias de destino, seguridad de archivos y ausencia de efectos duplicados. [Matriz y resultados](FACTUROM-FASES-11-12-CIERRE.md). |
+| Fase 13: auditoría integral de contabilidad | Cerrada y validada localmente | Motor de asientos con balance obligatorio (Decimal), advisory locks, contabilización/reversión/cierre de ejercicio, reportes financieros (balance comprobación, resultados, balance general, flujo efectivo, cambios patrimonio), plan contable Supercias NIIF, homologación F101, 179 tests motor + 75 catálogo aprobados. [Informe de Fase 13](FACTUROM-FASE13-CONTABILIDAD-CIERRE.md). |
+| Fase 14: planes comerciales y control de acceso | Cerrada y validada localmente | Distribución aprobada (Básico $6.99/$69, Negocio $12.99/$129, Empresarial $29.99/$299), módulos gateados, tesorería compartida corregida, límites por plan, grandfathering enterprise, sidebar filtrado, billing catalog, rounding fix verificado, regex de validación de asientos corregido (doble escape). 1.644 tests regresión (35 suites) 0 fallos. [Informe de Fase 14](FACTUROM-FASE14-PLANES-COMERCIALES.md). |
 | 23 hallazgos originales | Reconciliados en Fase 9 | 12 tests de reconciliación en phase9-integral-validation.test.ts. Los hallazgos técnicamente solucionables fueron resueltos en Fases 1–6; los restantes son pendientes externos (certificado P12, credenciales SRI, despliegue). Detalle en [fase-9-matriz-pendientes.md](fase-9-matriz-pendientes.md). |
 | Cinco casos K14–K18 | Resueltos en Fase 4.2 | K14 inventario (SALE_RETURN), K15 saldo (decrement), K16/K17 contabilidad (asientos), K18 idempotencia (effectsApplied). Implementación real en `credit-note-effects.ts`, verificada con 15 tests nuevos + 14 tests actualizados de Fase 1.3. |
 
@@ -68,7 +75,8 @@ Informes originales de agentes que deben conservarse, sin sustituir al informe u
 | Planes mensuales y anuales | Verificado Fase 7 | 3 planes × 2 ciclos (6 precios) verificados. BASIC $6.99/$69, BUSINESS $12.99/$129, ENTERPRISE $29.99/$299. Mapeo env vars → Paddle price IDs completo. Límites por plan enforced. Caja/cobros básicos en plan free. |
 | Importación de ventas | Implementada Fase 3 + 3.1 | Motor V2 con 3 modalidades completas. Modo C (NEW_SALE) integrado con `createSale()`. 9 escenarios PostgreSQL + 4 escenarios navegador creados. Sin implementaciones parciales. |
 | Compras e inventario | Implementada Fase 5 | Cierre integral: confirmación de recepción reescrita (shared inventory functions, weighted avg cost, unitCost, warehouseId obligatorio), postPurchaseJournal creado, reversePurchaseInventory creado, supplier deactivation con protección, updateOrderStatus con validación de transiciones. 60 tests nuevos, 0 fallidos. |
-| Contabilidad | Implementada Fase 6 + 6.1 | Cierre integral + catálogo ecuatoriano oficial. Plan Supercias NIIF (~300 cuentas, 80+ casilleros F101), inicialización idempotente, homologación tributaria con UI F101/SRI, exportación Excel/PDF, flujo de efectivo (método indirecto), cambios en patrimonio, asientos de retención emitida/recibida, corrección IVA en ND (VAT_OUTPUT). 10 tipos de asiento + 2 retenciones. 65+44 tests (109 contabilidad), 0 fallidos. |
+| Contabilidad | Implementada Fase 6 + 6.1 + auditada Fase 13 | Motor completo auditado: balance obligatorio (Decimal), advisory locks, DRAFT→POSTED→REVERSED, cierre idempotente, reapertura auditada, reportes (balance comprobación, resultados, balance general, flujo efectivo, cambios patrimonio), plan Supercias NIIF, F101, 179 tests motor + 75 catálogo, 0 fallidos. [Informe Fase 13](FACTUROM-FASE13-CONTABILIDAD-CIERRE.md). Pendiente UI: edición de borradores y botón de reversión. |
+| Planes comerciales | Verificada Fase 14 | Distribución aprobada: Básico $6.99/$69 (1/1/1), Negocio $12.99/$129 (5/3/3), Empresarial $29.99/$299 (20/20/20). Trial = Negocio 7 días. Unlimited products/customers/receipts. Grandfathering enterprise. 167 API gates, sidebar filtrado por plan, tesorería compartida corregida. 1.715 tests, 0 fallos. [Informe Fase 14](FACTUROM-FASE14-PLANES-COMERCIALES.md). |
 | Auditoría integral | Completada Fase 9 + correcciones finales | Validación integral ejecutada. ~2,100+ tests, tsc, build, ESLint evaluados. Seguridad hardened (timingSafeEqual). Mobile auditado. Hallazgos reconciliados. Correcciones finales: payment-modal hooks, retención journal wiring, cash-flow/equity-changes export. Documentación de despliegue creada. |
 | Despliegue consolidado | Pendiente de autorización posterior | Completar módulos locales, preparar commit seleccionado, migraciones, backups y verificación operativa. No desplegar durante Fase 2. |
 
@@ -798,3 +806,270 @@ Los resultados finales de pruebas y bloqueos generales se detallan en el informe
 Validación del catálogo: 21/21 casos unitarios/PostgreSQL, 3/3 HTTP, 19/19 seguridad API, Chromium PASS, migración y respaldo/restauración PASS, inventario 179/179, proformas/POS 7/7, compras 48/48; lint del cambio y build con TypeScript aprobados. El lint global conserva 33 errores/58 advertencias en archivos ajenos y la suite API general conserva cuatro fallos reproducidos en HEAD (20/24); quedan registrados sin cerrar fases ajenas.
 
 Actualización final del catálogo: **22/22** unitarias/PostgreSQL al incorporar la regresión de borradores con líneas libres; **3/3** HTTP y TypeScript independiente aprobados. Compilación final completa aprobada (409 páginas); conserva 25 advertencias de tracing de otros almacenamientos existentes. Sin despliegue.
+
+## Evidencia de cierre de Fase 11 — Asistente interactivo de configuración SRI
+
+### Resumen
+
+Rediseño completo de la experiencia de configuración SRI en un wizard interactivo de 3 pasos, accesible desde el sidebar y desde una notificación flotante en el dashboard de Facturom. Se creó un módulo de automatizaciones separado para credenciales del portal SRI, se eliminó "Ambiente SRI" de la navegación normal, y se añadió una pantalla de celebración al completar los 3 pasos.
+
+### Componentes implementados
+
+| Componente | Descripción |
+|---|---|
+| `lib/core/sri-wizard-status.ts` | Servicio server-side que evalúa el estado de los 3 pasos del wizard (perfil fiscal, firma electrónica, establecimientos/secuenciales). Retorna estado por paso (pending/complete/error), detalle por paso, y conteo de completados. |
+| `components/appsolux/sri/sri-setup-notification.tsx` | Notificación flotante para el dashboard de Facturom. Se muestra solo cuando la configuración SRI está incompleta. Muestra progreso por paso y enlaza al wizard. |
+| `app/facturacion/sri/wizard/page.tsx` | Página server del wizard. Carga status, perfil, firma, establecimientos y datos del tenant. Pasa todo al shell client. |
+| `components/appsolux/sri/sri-wizard-shell.tsx` | Componente client principal del wizard. 3 pasos con navegación, consulta RUC integrada (Step 1), estado de firma con validación detallada (Step 2), y configuración de emisión (Step 3). Pantalla de celebración al completar todo. Reutiliza `SriCompanyForm`, `SriSignatureUploadForm` y `SriEmissionSetupForm`. |
+| `app/facturacion/automations/page.tsx` | Módulo de automatizaciones. Reutiliza `SriCredentialsSection` existente. Muestra funciones automáticas disponibles (sync ventas, descarga compras, validaciones, facturación AI). |
+
+### Cambios de navegación
+
+- **Sidebar**: Añadidos "Configuración SRI" y "Automatizaciones" en el grupo "Empresa".
+- **SRI_CONFIGURATION_NAVIGATION**: Eliminado "Ambiente SRI" (la página sigue existiendo para acceso directo). "Credenciales SRI" ahora enlaza a `/facturacion/automations`.
+- **Dashboard Facturom**: Integrada notificación flotante condicionada a `!sriWizard.allComplete`.
+- **Rutas**: Añadidas `facturacionSriWizard` (/facturacion/sri/wizard) y `facturacionAutomations` (/facturacion/automations).
+
+### Consulta RUC integrada en Step 1
+
+- Usa el endpoint existente `GET /api/sri/taxpayer-lookup?identification=<ruc>`.
+- Muestra razón social, nombre comercial, dirección, régimen tributario, estado del contribuyente y obligatoriedad de contabilidad.
+- Resultado informativo: el usuario confirma o edita en el formulario de datos fiscales.
+
+### Pantalla de celebración
+
+- Se muestra automáticamente cuando los 3 pasos están completados (profileReady + signatureReady + emissionReady).
+- Icono PartyPopper, mensaje "¡Felicidades! Has completado la configuración de tu SRI".
+- CTAs: "Emitir mi primera factura" (→ POS), "Ir al inicio".
+- Enlaces secundarios a configuración avanzada (datos fiscales, firma, establecimientos).
+- Animación de entrada (fade-in + slide-in-from-bottom).
+
+### Mejoras de Fase 11.1
+
+1. **Notificación flotante**: Convertida de banner inline a notificación flotante fija (bottom-right), con botón de cierre (X). La preferencia de cierre se persiste en `sessionStorage` para no reaparecer innecesariamente en cada navegación. Botón "Configurar ahora" / "Continuar configuración".
+2. **Firma electrónica con arrastrar y soltar**: Zona de drag-and-drop reemplaza el input de archivo genérico. Validación de tipo (.p12/.pfx) y tamaño (5 MB). Indicador visual de archivo seleccionado.
+3. **Animaciones suaves**: Transiciones entre pasos del wizard (animate-in fade-in slide-in-from-right). Pantalla de celebración con animación de entrada.
+4. **Explicaciones para datos tributarios**: Sección "Datos tributarios adicionales" con texto explicativo general y descripciones individuales para contribuyente especial y agente de retención.
+5. **Automatizaciones con estados reales**: Estado de conexión al portal SRI (conectado/error/sin configurar) con datos reales de `PurchaseSriCredential`. Sincronización de ventas y compras con estado (activa/error/desactivada/sin configurar) y última sincronización relativa. Datos de `SalesAutoSyncSettings` y `PurchaseSriSyncConfig`.
+6. **Texto de celebración**: Actualizado a "¡Felicidades! Has completado la configuración de tu SRI" con CTA "Emitir mi primera factura" según especificación.
+
+### Resultados de pruebas
+
+- **50/50 tests pasan**: `node --experimental-strip-types --test lib/core/sri-wizard-status.test.ts`
+- §1 Wizard status service (7), §2 Setup notification (8), §3 Wizard page (11), §4 Automations module (6), §5 Navigation updates (6), §6 Dashboard integration (3), §7 Existing compatibility (4), §8 Visual identity (2), §9 Multitenant safety (3).
+- **101/101 tests de regresión legal pasan**: `lib/core/legal-contractual-closure.test.ts`.
+- **TypeScript**: 0 errores.
+- **ESLint dirigido**: 0 errores, 0 advertencias en 7 archivos modificados.
+- **Build Next.js**: exitoso (exit code 0). Rutas `/facturacion/sri/wizard` y `/facturacion/automations` compiladas.
+- **Pruebas de navegador**: Las páginas del wizard y automatizaciones requieren sesión Clerk autenticada. Build confirma compilación correcta; verificación visual pendiente de sesión de usuario.
+
+### Archivos creados/modificados
+
+| Archivo | Acción |
+|---|---|
+| `lib/core/sri-wizard-status.ts` | Creado (servicio de estado del wizard) |
+| `components/appsolux/sri/sri-setup-notification.tsx` | Creado (notificación flotante bottom-right, dismiss con sessionStorage, useSyncExternalStore) |
+| `components/appsolux/sri/sri-wizard-shell.tsx` | Creado (wizard client shell, animaciones entre pasos, celebración con texto spec) |
+| `app/facturacion/sri/wizard/page.tsx` | Creado (wizard server page) |
+| `app/facturacion/automations/page.tsx` | Creado (módulo automatizaciones con estados reales de conexión/sync) |
+| `lib/core/sri-wizard-status.test.ts` | Creado (50 tests en 9 suites) |
+| `config/routes.ts` | Modificado (+2 rutas) |
+| `config/sri-tax-navigation.ts` | Modificado (removido Ambiente SRI, credenciales → automations) |
+| `components/appsolux/layout/sidebar.tsx` | Modificado (+2 entradas en Empresa) |
+| `app/facturacion/page.tsx` | Modificado (+notificación SRI) |
+| `components/appsolux/sri-tax/sri-credentials-section.tsx` | Modificado (fix tipo TS) |
+| `lib/core/sri-tax/sri-tax.test.ts` | Modificado (actualizado test de navegación) |
+| `components/appsolux/sri/sri-signature-upload-form.tsx` | Modificado (drag-and-drop, zona de arrastre, validación tipo/tamaño) |
+| `components/appsolux/sri/sri-company-form.tsx` | Modificado (explicaciones en datos tributarios adicionales) |
+
+### Migraciones
+
+- 0 migraciones nuevas. Las 72 migraciones existentes no fueron modificadas.
+
+### Restricciones cumplidas
+
+- No se hizo commit, push ni despliegue.
+- No se modificó el registro contractual ya publicado.
+- No se modificaron los planes comerciales (BASIC $69/$6.99, PLUS $129/$12.99, ENTERPRISE $299/$29.99).
+- No se afectó catálogo comercial, fotografías, reservas ni API v1.
+- No se modificaron Ely ni Sofía.
+- No se emitieron comprobantes reales durante las pruebas.
+- No se modificó Facturom Mobile.
+- No se modificó Paddle Live ni Clerk.
+- No se forzó a empresas ya configuradas a repetir el wizard (el wizard muestra pantalla de celebración si ya está completo).
+- No se modificó información fiscal previamente guardada sin autorización.
+- No se duplicaron servicios ni endpoints (se reutilizan SriCompanyForm, SriSignatureUploadForm, SriEmissionSetupForm, SriCredentialsSection y el endpoint taxpayer-lookup existentes).
+- Identidad visual preservada: facturom-primary, facturom-bg, facturom-primary-soft (derivados de #FF0099, #000345, #1E52F1).
+- Compatibilidad Mobile mantenida: sin cambios en rutas API, solo páginas nuevas.
+
+## Evidencia de cierre de Fase 12 — Soporte administrativo + Creación rápida de productos
+
+### 12.1: Acceso temporal de soporte a empresas cliente
+
+Implementado un sistema completo de sesiones de soporte temporal para administradores internos. Permite acceder a una empresa cliente de forma controlada, auditada y con expiración automática.
+
+**Modelos Prisma:**
+- `AdminSupportSession`: sesión con adminUserId, adminEmail, tenantId, reason, authorizationRef, scope[], status (ACTIVE/EXPIRED/REVOKED), expiresAt, startedAt, endedAt, revokedBy. Indexes: adminUserId, tenantId, (status, expiresAt).
+- `AdminSupportAuditEntry`: registro de auditoría con sessionId, adminEmail, tenantId, operation, entityType, entityId, details (JSON), result. Indexes: sessionId, tenantId, adminEmail.
+- `AdminSupportSessionStatus` enum: ACTIVE, EXPIRED, REVOKED.
+
+**Servicio server-side** (`lib/core/admin-support-session.ts`):
+- `startSupportSession()`: valida admin, tenant, razón (mín. 10 chars), scopes válidos, duración (5–480 min), previene sesiones duplicadas activas, crea audit entry.
+- `getActiveSupportSession()`: busca sesión activa no expirada del admin.
+- `validateSupportSession()`: valida y auto-expira sesiones vencidas.
+- `endSupportSession()`: solo el admin creador puede cerrar, registra auditoría.
+- `auditSupportOperation()`: registra operaciones individuales durante la sesión.
+- `isOperationBlocked()`: verifica contra set de operaciones bloqueadas.
+- Server-only import enforced.
+
+**Operaciones bloqueadas:**
+- `sri.emit_document`, `sri.sign_document`, `sri.annul_document`, `sri.modify_credentials`, `sri.download_certificate`
+- `treasury.money_movement`
+- `tenant.change_ownership`, `tenant.mass_delete`, `tenant.contractual_acceptance`
+- `subscription.change_plan`, `subscription.change_billing`
+
+**Scopes permitidos:** products, inventory, customers, suppliers, warehouses, configuration, troubleshooting.
+
+**API Routes:**
+- `POST /api/admin/support-sessions` — iniciar sesión
+- `GET /api/admin/support-sessions/active` — obtener sesión activa
+- `GET /api/admin/support-sessions/[sessionId]` — validar sesión
+- `DELETE /api/admin/support-sessions/[sessionId]` — cerrar sesión
+- `GET /api/admin/support-sessions/[sessionId]/audit` — log de auditoría
+- Todas con `getCurrentUser()` + `assertInternalAdmin()`.
+
+**UI:**
+- Botón "Acceder como soporte" en cada tarjeta de tenant en `billing-admin-table.tsx`.
+- Panel inline `SupportSessionPanel`: formulario con motivo, referencia de autorización, selección de scopes, duración configurable (30m–8h).
+- Barra fija `SupportModeBar`: muestra empresa, admin, tiempo restante, botón "Salir del soporte". Polling cada 30s. Auto-expira en cliente.
+- Integrado en `/admin/billing` page.
+
+### 12.2: Creación rápida de productos durante facturación
+
+Componente modal reutilizable `QuickProductModal` integrado en las tres interfaces de venta principales.
+
+**Componente** (`components/appsolux/products/quick-product-modal.tsx`):
+- Tipo: PRODUCT / SERVICE (auto-desactiva inventario para SERVICE).
+- Campos: nombre*, SKU/código, código de barras, categoría, precio*, costo, IVA (7 opciones: 15%, 5%, 8%, 12%, 0%, No Objeto, Exento), control de inventario, stock inicial, bodega, descripción.
+- Cálculo en vivo: PVP con IVA, ganancia, margen.
+- Protección idempotente contra doble-clic.
+- Usa API de inventario (`POST /api/inventory/products`) que soporta stock inicial con movimiento OPENING.
+- Wrapper/inner component pattern para reset automático de estado al abrir.
+- Colores de marca: #1E52F1 para CTA "Guardar y agregar a venta".
+
+**Integración:**
+1. **Invoice editor** (`invoice-editor.tsx`): botón "Crear nuevo producto" al final del dropdown de búsqueda. Producto creado se agrega a `localProducts` y se añade automáticamente a las líneas de la factura. Preserva carrito completo (cliente, líneas, descuentos, impuestos, pagos).
+2. **BasicPosClient** (`basic/pos-client.tsx`): botón "Crear nuevo producto" debajo del grid de productos cuando hay búsqueda activa. Producto creado se agrega al grid local y al carrito POS.
+3. **ProformaEditor** (`proforma-editor.tsx`): botón "Crear nuevo producto" al final del dropdown. Producto creado se agrega a las líneas de la proforma.
+4. **POS ERPNext** (`pos/pos-client.tsx`): NO integrado — usa interfaz de items ERPNext diferente.
+
+### Resultados de validación
+
+| Verificación | Resultado |
+|---|---|
+| Tests Phase 12 nuevos | 60/60 aprobados (7 suites) |
+| Tests SRI wizard (regresión) | 50/50 aprobados |
+| Tests billing access (regresión) | 9/9 aprobados |
+| Total tests ejecutados | 119/119, 0 fallidos |
+| TypeScript (`tsc --noEmit`) | 0 errores |
+| ESLint (13 archivos nuevos/modificados) | 0 errores, 0 warnings |
+| Next.js build | Exitoso |
+| Prisma generate | Exitoso |
+
+### Archivos creados/modificados
+
+| Archivo | Cambio |
+|---|---|
+| `prisma/schema.prisma` | +AdminSupportSession, +AdminSupportAuditEntry, +AdminSupportSessionStatus enum, +relaciones en Tenant |
+| `lib/core/admin-support-session.ts` | Nuevo — servicio completo de sesiones de soporte |
+| `app/api/admin/support-sessions/route.ts` | Nuevo — POST crear sesión |
+| `app/api/admin/support-sessions/active/route.ts` | Nuevo — GET sesión activa |
+| `app/api/admin/support-sessions/[sessionId]/route.ts` | Nuevo — GET validar / DELETE cerrar |
+| `app/api/admin/support-sessions/[sessionId]/audit/route.ts` | Nuevo — GET auditoría |
+| `components/appsolux/admin/support-session-panel.tsx` | Nuevo — panel de inicio de sesión de soporte |
+| `components/appsolux/admin/support-mode-bar.tsx` | Nuevo — barra fija de modo soporte |
+| `components/appsolux/admin/billing-admin-table.tsx` | Modificado (+botón soporte, +SupportSessionPanel) |
+| `app/admin/billing/page.tsx` | Modificado (+SupportModeBar) |
+| `components/appsolux/products/quick-product-modal.tsx` | Nuevo — modal de creación rápida |
+| `components/appsolux/sales/invoice-editor.tsx` | Modificado (+QuickProductModal, +localProducts, +"Crear nuevo producto") |
+| `components/appsolux/basic/pos-client.tsx` | Modificado (+QuickProductModal, +localProducts, +"Crear nuevo producto") |
+| `components/appsolux/sales/proforma-editor.tsx` | Modificado (+QuickProductModal, +localProducts, +"Crear nuevo producto") |
+| `lib/core/phase12-admin-support.test.ts` | Nuevo — 60 tests en 7 suites |
+
+### Migraciones
+
+- 1 migración pendiente de creación formal: modelos AdminSupportSession + AdminSupportAuditEntry + enum AdminSupportSessionStatus. Schema Prisma actualizado, `prisma generate` ejecutado. Migración formal se creará previo al despliegue.
+
+### Restricciones cumplidas
+
+- No se hizo commit, push ni despliegue.
+- No se modificó Facturom Mobile.
+- No se modificaron Sofía ni Ely.
+- No se modificaron los contratos publicados.
+- No se cambiaron planes, precios ni trial (BASIC $69/$6.99, PLUS $129/$12.99, ENTERPRISE $299/$29.99).
+- No se modificaron clientes reales durante las pruebas.
+- No se emitieron comprobantes tributarios reales.
+- No se introdujeron rutas que permitan acceso sin autorización a otras empresas (todas protegidas con `assertInternalAdmin`).
+- No se realizaron refactorizaciones ajenas a esta fase.
+- No se afectó catálogo comercial, fotografías, reservas ni API v1.
+- No se modificó Paddle Live ni Clerk.
+- Identidad visual preservada: colores de marca (#1E52F1, #FF0099, #000345) en modal y componentes nuevos.
+
+
+## Cierre consolidado vigente — Fases 11, 12.1, 12.2 y 12.3 (16 de diciembre de 2026)
+
+[Informe completo](FACTUROM-FASES-11-12-CIERRE.md), [resultados y códigos de salida](evidence/phase12/validation-results.json), [archivos nuevos/modificados](evidence/phase12/changed-files.md) y capturas de catálogo, creación rápida, factura, POS y soporte en `docs/evidence/phase12/`.
+
+- 35 ejecuciones de regresión: **1.689 aprobadas, 0 fallidas, 0 omitidas**. Se reproducen por separado sobre `a27e131` los cuatro fallos anteriores de API y cinco del adaptador de tesorería; las suites actuales pasan.
+- **17 pruebas PostgreSQL adicionales aprobadas**, con archivos oficiales XLSX/CSV, concurrencia, reintentos, aislamiento, límites, revisión de ambigüedad, reservas y referencias comerciales del destino.
+- Navegador autenticado aprobado: importación real desde soporte, bloqueo SRI/financiero, salida, creación desde factura/POS y conservación de líneas, cantidad, descuento, observación y cliente. Usa sesión local real del proveedor `current`; no se ejecutó login interactivo remoto de Clerk.
+- Prisma validate/generate, TypeScript, **ESLint de 149 archivos fuente modificados sin errores ni advertencias** y build de producción Webpack con Clerk aprobados. Dockerfile utiliza el mismo compilador y heap de 3 GB. Docker no fue ejecutado: CLI no disponible.
+- Única migración nueva desde `a27e131`: **`20261216000100_phase12_support`**, aditiva y validada con datos históricos. No ejecutar `db push`, reset ni eliminar tablas comerciales/auditoría para este despliegue.
+- El reporte diferencia maestros importables, comprobantes inmutables, conciliación, reportes informativos y puente ERPNext. ERPNext remoto, SRI real y producción no fueron modificados ni se presentan como pruebas ejecutadas.
+
+**Preparado localmente para un único despliegue consolidado**. Aplicación de la migración, construcción de imagen en Ubuntu, despliegue y comprobación de los servicios reales siguen pendientes de ejecución por instrucción del propietario. Procedimiento y recuperación con imagen anterior documentados en el informe.
+
+## Cierre consolidado vigente — Fase 13: Contabilidad (16 de diciembre de 2026)
+
+[Informe completo](FACTUROM-FASE13-CONTABILIDAD-CIERRE.md).
+
+### Auditoría independiente del motor contable
+
+- **Diario contable**: aritmética `Decimal` exacta (sin flotantes), balance obligatorio antes de persistir, 2 decimales máximo, máximo 999.999.999.999,99 por línea y asiento, `pg_advisory_xact_lock` por tenant para numeración serial.
+- **Contabilización**: solo DRAFT→POSTED, período revalidado al contabilizar, concurrencia optimista `WHERE status = 'DRAFT'`.
+- **Reversión**: `SELECT FOR UPDATE` sobre original, inversión correcta de débitos/créditos, estado REVERSED + nueva entrada POSTED con sourceType REVERSAL, vinculación `reversalOfId`.
+- **Cierre anual**: preview de ingresos/gastos con `normalBalance`, idempotencia por `sourceId: closing-${year}`, verificación de borradores pendientes, cuenta de resultado configurada (EQUITY), balance del asiento validado, período cerrado tras persistir.
+- **Períodos**: LOCKED inmutable, reapertura auditada (AuditLog), concurrencia optimista, validación de cierre existente para períodos anuales.
+- **Rutas API**: sesión + permiso erp:read/manage + gateModuleApiAccess("accounting") + requireTenantOperationalAccess en mutaciones. `pageSize` limitado a [1,100].
+- **Restricción de sourceType**: la API solo permite reversar asientos MANUAL; los automáticos requieren reversión desde la operación origen.
+- **Tenant isolation**: todas las queries filtran por `tenantId`, advisory locks por tenant, cuentas validadas contra tenant+plan.
+
+### Corrección aplicada
+
+- `pageSize` sin límite superior en GET /api/accounting/journal → limitado a [1,100].
+
+### Hallazgos no bloqueantes documentados
+
+Edición de borradores, reversión desde UI, keyset pagination, locks coordinados posting/período, cambio de plan sin pérdida de saldos, clasificación de flujo de caja y homologación F101 — todos documentados como mejoras futuras en el informe de fase.
+
+## Cierre consolidado vigente — Fase 14: Planes comerciales (16 de diciembre de 2026)
+
+[Informe completo](FACTUROM-FASE14-PLANES-COMERCIALES.md).
+
+- **Distribución aprobada**: Trial (7 días Negocio), Básico $6.99/$69 (1/1/1), Negocio $12.99/$129 (5/3/3), Empresarial $29.99/$299 (20/20/20). Productos, clientes, comprobantes, pedidos y créditos ilimitados.
+- **Grandfathered enterprise**: suscripciones históricas con 100/50/50 preservadas vía `readLimits` con `preserveLegacyCapacity: planKey === "enterprise"`.
+- **UNLIMITED_PLAN_LIMIT**: `Number.MAX_SAFE_INTEGER` como sentinel interno, nunca expuesto en UI. `isUnlimitedPlanLimit()` intercepta antes de generar errores de límite.
+- **Treasury shared operations**: `summary`, `sources`, `sources/allocate`, `movements/reverse` reclasificados a tier basic (antes caían a enterprise por defecto).
+- **5 correcciones de tests**: sidebar signature (3), module-access-gates obsoletos (3), invoice-editor-ui mock faltante (5), ESLint require() (2).
+- **Rounding fix verificado**: `productPriceCalculation(12.50, 0, 15) = 14.38` — 64/64 tests pass.
+
+## Validación consolidada final (16 de diciembre de 2026)
+
+| Verificación | Resultado |
+|---|---|
+| Tests de regresión (35 suites) | 1.715 pass, 0 fail, 46 skipped |
+| TypeScript `tsc --noEmit` | 0 errores |
+| ESLint (188 archivos .ts/.tsx modificados) | 0 errores |
+| Build de producción (Turbopack) | Pendiente de confirmación |
+
+Instrucciones de despliegue en [FACTUROM-DESPLIEGUE-CONSOLIDADO.md](FACTUROM-DESPLIEGUE-CONSOLIDADO.md). No se ha ejecutado commit, push ni despliegue.

@@ -1,3 +1,4 @@
+import { withSupportAudit } from "@/lib/core/support-route-audit";
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { getCurrentTenant } from "@/lib/tenant/current-tenant";
@@ -6,7 +7,7 @@ import { createAdjustment } from "@/lib/core/inventory-movements";
 import { getAllowNegativeStock } from "@/lib/core/inventory-settings";
 import { Decimal } from "@prisma/client/runtime/library";
 
-export async function POST(req: NextRequest) {
+async function POSTHandler(req: NextRequest) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Sesión requerida." }, { status: 401 });
   const tenant = await getCurrentTenant(user);
@@ -40,3 +41,5 @@ export async function POST(req: NextRequest) {
   );
   return NextResponse.json(movement, { status: 201 });
 }
+
+export const POST = withSupportAudit(POSTHandler);

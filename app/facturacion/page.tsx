@@ -24,6 +24,7 @@ import { routes } from "@/config/routes";
 import { getBasicReports } from "@/lib/core/lightweight-pos";
 import { requireDashboardSession } from "@/lib/core/require-dashboard-session";
 import { getSriDocuments } from "@/lib/core/sri";
+import { getSriWizardStatus } from "@/lib/core/sri-wizard-status";
 import { getTenantModeState } from "@/lib/core/tenant-mode";
 import { getPrismaClient } from "@/lib/db/prisma";
 import {
@@ -35,6 +36,7 @@ import {
   getFinancialSummary,
   formatPercentChange,
 } from "@/lib/core/home-financial-summary";
+import { SriSetupNotification } from "@/components/appsolux/sri/sri-setup-notification";
 
 const pendingStatuses = ["DRAFT", "READY_FOR_TESTING", "SIGNED", "SENT"];
 
@@ -181,13 +183,14 @@ function FinancialCard({
 
 export default async function FacturacionPage() {
   const { user, tenant } = await requireDashboardSession();
-  const [reports, dashboard, tenantMode, shortcutKeys, financial] =
+  const [reports, dashboard, tenantMode, shortcutKeys, financial, sriWizard] =
     await Promise.all([
       getBasicReports(tenant.id),
       getDashboardData(tenant.id),
       getTenantModeState(tenant),
       getUserShortcutKeys(user.id, tenant.id),
       getFinancialSummary(tenant.id),
+      getSriWizardStatus(tenant.id),
     ]);
   const shortcuts = resolveShortcuts(shortcutKeys);
   const catalog = getShortcutCatalog();
@@ -388,6 +391,9 @@ export default async function FacturacionPage() {
       contentClassName="mx-auto max-w-[1440px]"
     >
       <div className={styles.page}>
+        {!sriWizard.allComplete && (
+          <SriSetupNotification wizardStatus={sriWizard} />
+        )}
         <HomeTabs
           shortcuts={shortcutsContent}
           summary={summaryContent}

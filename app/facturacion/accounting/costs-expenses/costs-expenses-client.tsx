@@ -1,7 +1,7 @@
 "use client";
 
 import { Card, CardContent } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
+import { AccountingAction } from "../accounting-action";
 
 type Concept = {
   id: string;
@@ -14,16 +14,24 @@ type Concept = {
 };
 
 type Props = {
+  canWrite: boolean;
   initialConcepts: Concept[];
 };
 
-export function CostsExpensesClient({ initialConcepts }: Props) {
+export function CostsExpensesClient({ initialConcepts, canWrite }: Props) {
   return (
     <div className="space-y-4">
       <div className="flex justify-end">
-        <Button onClick={() => { window.location.href = "/facturacion/accounting/costs-expenses?new=1"; }}>
-          Nuevo concepto
-        </Button>
+        {canWrite && (
+          <AccountingAction title="Nuevo concepto"
+            endpoint="/api/accounting/concepts"
+            initial={{ type: "COST_CENTER" }}
+            fields={[
+              { key: "code", label: "Código", required: true },
+              { key: "name", label: "Nombre", required: true },
+              { key: "description", label: "Descripción" },
+            ]}/>
+        )}
       </div>
 
       <Card>
@@ -36,12 +44,13 @@ export function CostsExpensesClient({ initialConcepts }: Props) {
                 <th className="px-4 py-3 text-left font-medium">Cuenta costo</th>
                 <th className="px-4 py-3 text-left font-medium">Cuenta gasto</th>
                 <th className="px-4 py-3 text-center font-medium">Estado</th>
+                <th className="px-4 py-3 text-right font-medium">Acciones</th>
               </tr>
             </thead>
             <tbody>
               {initialConcepts.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="px-4 py-8 text-center text-muted-foreground">
+                  <td colSpan={6} className="px-4 py-8 text-center text-muted-foreground">
                     No hay conceptos de costo/gasto configurados.
                   </td>
                 </tr>
@@ -61,6 +70,28 @@ export function CostsExpensesClient({ initialConcepts }: Props) {
                         <span className="rounded bg-green-100 px-2 py-0.5 text-green-800">Activo</span>
                       ) : (
                         <span className="rounded bg-gray-100 px-2 py-0.5 text-gray-600">Inactivo</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-2 text-right">
+                      {canWrite && (
+                        <AccountingAction
+                          title="Editar"
+                          method="PATCH"
+                          endpoint={`/api/accounting/concepts/${c.id}`}
+                          initial={{
+                            name: c.name,
+                            description: c.description ?? "",
+                            active: String(c.active),
+                          }}
+                          fields={[
+                            { key: "name", label: "Nombre", required: true },
+                            { key: "description", label: "Descripción" },
+                            { key: "active", label: "Estado", type: "boolean", required: true,
+                              options: [
+                                { value: "true", label: "Activo" },
+                                { value: "false", label: "Inactivo" },
+                              ] },
+                          ]}/>
                       )}
                     </td>
                   </tr>

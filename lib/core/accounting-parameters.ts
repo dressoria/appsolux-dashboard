@@ -2,6 +2,31 @@ import "@/lib/security/server-only";
 import { getPrismaClient } from "@/lib/db/prisma";
 import type { AccountingAccountMappingKey } from "@prisma/client";
 
+async function validateMappingAccounts(
+  tenantId: string,
+  ids: string[],
+) {
+  const prisma = getPrismaClient();
+  const unique = [...new Set(ids)];
+
+  if (!unique.length) return;
+
+  const count = await prisma.accountingAccount.count({
+    where: {
+      id: { in: unique },
+      tenantId,
+      active: true,
+      allowsPosting: true,
+      isGroup: false,
+      plan: { tenantId, status: "ACTIVE" },
+    },
+  });
+
+  if (count !== unique.length) {
+    throw new Error("Existen cuentas contables inválidas o de otra empresa.");
+  }
+}
+
 export async function getMappings(tenantId: string) {
   const prisma = getPrismaClient();
   return prisma.accountingAccountMapping.findMany({
@@ -28,6 +53,7 @@ export async function upsertMapping(
   accountId: string,
 ) {
   const prisma = getPrismaClient();
+  await validateMappingAccounts(tenantId, [accountId]);
   return prisma.accountingAccountMapping.upsert({
     where: { tenantId_key: { tenantId, key } },
     create: { tenantId, key, accountId },
@@ -40,6 +66,16 @@ export async function upsertMappings(
   mappings: Array<{ key: AccountingAccountMappingKey; accountId: string }>,
 ) {
   const prisma = getPrismaClient();
+  if (!mappings.length || mappings.length > 100 ||
+      !mappings.every(m => m && typeof m.key === "string" &&
+        typeof m.accountId === "string" && m.accountId)) {
+    throw new Error("Parámetros contables inválidos.");
+  }
+  const validKeys = new Set(Object.values(MAPPING_KEY_TABS).flat());
+  if (mappings.some(m => !validKeys.has(m.key))) {
+    throw new Error("Clave de parámetro contable inválida.");
+  }
+  await validateMappingAccounts(tenantId, mappings.map(m => m.accountId));
   return prisma.$transaction(
     mappings.map((m) =>
       prisma.accountingAccountMapping.upsert({
@@ -84,6 +120,11 @@ export async function upsertTaxWithholdingMapping(
   },
 ) {
   const prisma = getPrismaClient();
+  await validateMappingAccounts(
+    tenantId,
+    [data.assetAccountId, data.liabilityAccountId, data.expenseAccountId]
+      .filter((id): id is string => Boolean(id))
+  );
   return prisma.taxWithholdingAccountMapping.upsert({
     where: {
       tenantId_withholdingCodeId: { tenantId, withholdingCodeId },

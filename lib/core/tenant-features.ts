@@ -110,11 +110,8 @@ function applyOperationalSafetyRules(input: {
     next.shared_erp = false;
     next.dedicated_erp = false;
     next.erp_provisioning = false;
-    next.inventory_advanced = false;
-    next.purchases = false;
-    next.warehouses = false;
-    next.kardex = false;
-    next.advanced_reports = false;
+    // Los módulos nativos de Facturom dependen del
+    // plan comercial, no de disponer de ERPNext.
   }
 
   if (input.effectiveOperatingMode === "SHARED_ERP") {
@@ -223,10 +220,27 @@ export function resolveEffectiveTenantAccess(input: {
       erpProvisioning: input.erpProvisioning ?? null,
     });
 
-  const mergedBaseFeatures = mergeFeatureMaps(
-    getDefaultFeaturesForPlan(input.commercialPlan),
-    getDefaultFeaturesForOperatingMode(configuredOperatingMode)
+  const commercialFeatures = getDefaultFeaturesForPlan(
+    input.commercialPlan
   );
+
+  const infrastructureFeatures =
+    getDefaultFeaturesForOperatingMode(configuredOperatingMode);
+
+  const mergedBaseFeatures = mergeFeatureMaps(
+    commercialFeatures,
+    infrastructureFeatures
+  );
+
+  for (const featureKey of allTenantFeatureKeys) {
+    if (
+      featureKey !== "shared_erp" &&
+      featureKey !== "dedicated_erp" &&
+      featureKey !== "erp_provisioning"
+    ) {
+      mergedBaseFeatures[featureKey] = commercialFeatures[featureKey];
+    }
+  }
   const featuresWithOverrides = applyFeatureOverrides(mergedBaseFeatures, overrides);
   const features = applyOperationalSafetyRules({
     features: featuresWithOverrides,

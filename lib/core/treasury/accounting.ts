@@ -25,9 +25,24 @@ async function funds(tx: Tx, tenantId: string, id: string) {
   return validAccount(tx, tenantId, account?.accountingAccountId, "ASSET");
 }
 async function journal(tx: Tx, actor: Actor, sourceType: AccountingSourceType, sourceId: string, at: Date, description: string, lines: Line[]) {
+  await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${actor.tenantId}), hashtext('accounting-journal-number'))::text`;
+
   const existing = await tx.accountingJournalEntry.findFirst({ where: { tenantId: actor.tenantId, sourceType, sourceId } });
   if (existing) return existing;
-  if (await tx.accountingPeriod.findFirst({ where: { tenantId: actor.tenantId, status: { in: ["CLOSED", "LOCKED"] }, startDate: { lte: at }, endDate: { gte: at } } })) throw new TreasuryError("El período contable está cerrado.", 409);
+  if (!Number.isFinite(at.getTime())) {
+    throw new TreasuryError("Fecha contable inválida.", 400);
+  }
+
+  if (await tx.accountingPeriod.findFirst({
+    where: {
+      tenantId: actor.tenantId,
+      year: at.getUTCFullYear(),
+      month: { in: [0, at.getUTCMonth() + 1] },
+      status: { in: ["CLOSED", "LOCKED"] },
+    },
+  })) {
+    throw new TreasuryError("El período contable está cerrado.", 409);
+  }
   const debit = lines.reduce((sum, l) => sum.plus(l.debit), dec(0)), credit = lines.reduce((sum, l) => sum.plus(l.credit), dec(0));
   if (!debit.gt(0) || !debit.eq(credit) || lines.some((l) => l.debit.lt(0) || l.credit.lt(0))) throw new TreasuryError("El asiento financiero no cuadra.", 409);
   const entry = await tx.accountingJournalEntry.create({ data: { tenantId: actor.tenantId, number: `ADJTES-${sourceType}-${sourceId}`, sourceType, sourceId, date: at, description,

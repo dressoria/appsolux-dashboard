@@ -28,7 +28,7 @@ export async function Topbar({ user }: { user: AppsoluxUser }) {
         <div className="max-w-40 truncate rounded-full border px-3 py-1 text-xs text-muted-foreground">
           {user.tenant.name}
         </div>
-        {clerkActive ? <ClerkUserMenu /> : <LogoutButton />}
+        {clerkActive ? <ClerkUserMenu /> : <LogoutButton clerkActive={false} />}
       </div>
     </header>
   );

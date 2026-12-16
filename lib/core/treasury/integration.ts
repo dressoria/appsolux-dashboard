@@ -19,6 +19,7 @@ export type IntegrationContext = {
   actor: Actor;
   accountId?: string;
   activatedAt: Date;
+  cashOnly?: boolean;
 };
 export async function prepareTreasuryIntegration(
   tenantId: string,
@@ -66,6 +67,14 @@ async function paymentAccount(
   perPaymentAccountId?: string | null,
 ) {
   const type = methodToAccountType(method);
+
+  if (context.cashOnly && type !== "CASH") {
+    throw new TreasuryError(
+      "Esta asignación requiere el plan Empresarial.",
+      403,
+    );
+  }
+
   if (!type) throw new TreasuryError("Método no disponible para un movimiento efectivo de tesorería.");
   const explicitId = perPaymentAccountId || context.accountId;
   const account = await tx.treasuryAccount.findFirst({
@@ -290,6 +299,13 @@ export async function integratePurchase(
 export async function allocateNewPayment(
   actor: Actor,
   input: Record<string, unknown>,
+  access: {
+    advancedTreasury: boolean;
+    purchases: boolean;
+  } = {
+    advancedTreasury: true,
+    purchases: true,
+  },
 ) {
   const context = await prepareTreasuryIntegration(
     actor.tenantId,
@@ -307,6 +323,15 @@ export async function allocateNewPayment(
         ? "PURCHASE"
         : null;
   if (!kind) throw new TreasuryError("Origen inválido.");
+
+  if (kind === "PURCHASE" && !access.purchases) {
+    throw new TreasuryError(
+      "Las compras requieren el plan Negocio o Empresarial.",
+      403,
+    );
+  }
+
+  context.cashOnly = !access.advancedTreasury;
   return financialTransaction((tx) =>
     allocatePayment(tx, context, kind, id(input.paymentId), new Date()),
   );

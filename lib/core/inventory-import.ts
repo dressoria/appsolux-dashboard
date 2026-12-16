@@ -1,8 +1,6 @@
 import "@/lib/security/server-only";
 import { getPrismaClient } from "@/lib/db/prisma";
-import { Decimal } from "@prisma/client/runtime/library";
 import type { Prisma } from "@prisma/client";
-import { createProduct } from "./inventory-products";
 import { normalizeProductInput, parseProductTax, productNumber, ProductInputError } from "./inventory-product-input";
 
 export type ImportRow = Record<string, unknown> & { nombre: string };
@@ -96,35 +94,9 @@ export async function previewImport(tenantId: string, rows: ImportRow[], db: Imp
   return result;
 }
 
-export async function confirmImport(tenantId: string, rows: ImportRow[], userId: string) {
-  const { checkPlanLimit } = await import("./plan-limits");
-  const limitCheck = await checkPlanLimit(tenantId, "products", rows.length);
-  if (!limitCheck.allowed) {
-    throw new ProductInputError(
-      `Has alcanzado el límite de productos de tu plan (${limitCheck.current}/${limitCheck.limit}). Mejora tu plan para importar.`,
-      "rows",
-      "PLAN_LIMIT_REACHED",
-      403,
-    );
-  }
-  const prisma = getPrismaClient();
-  return prisma.$transaction(async (tx) => {
-    // Confirmation independently validates current tenant data; preview is never trusted.
-    const preview = await previewImport(tenantId, rows, tx);
-    if (preview.errors.length || preview.duplicates.length) throw new ProductInputError("La importación contiene errores. Revisa la vista previa.", "rows");
-    const ctx = await importContext(tenantId, tx);
-    for (const row of preview.valid) {
-      const { data, stock } = rowPayload(row, ctx);
-      const product = await createProduct(tenantId, data, tx);
-      if (data.trackInventory && data.defaultWarehouseId) {
-        await tx.inventoryStockBalance.create({ data: { tenantId, warehouseId: data.defaultWarehouseId, productId: product.id, quantity: new Decimal(stock) } });
-        if (stock > 0) await tx.inventoryMovement.create({ data: {
-          tenantId, productId: product.id, warehouseId: data.defaultWarehouseId, direction: "IN", quantity: new Decimal(stock),
-          movementType: "OPENING", date: new Date(), description: "Stock inicial importado", sourceType: "import", sourceId: product.id, createdByUserId: userId,
-        } });
-        await tx.lightweightProduct.update({ where: { id: product.id, tenantId }, data: { stock } });
-      }
-    }
-    return { created: preview.valid.length };
-  }, { timeout: 60000 });
+export async function confirmImport(tenantId: string, rows: ImportRow[], userId: string, options: { applyInitialStock?: boolean } = {}) {
+  const { confirmProductImport, productImportColumns } = await import("./product-import");
+  const normalized = rows.map((row, index) => ({ rowNumber: index + 2, data: Object.fromEntries(productImportColumns.map(key => [key, String(row[key] ?? "")])) as import("./product-import").ProductImportRow, status: "READY" as const, issues: [], selectedForImport: true, autofilledFields: [] }));
+  const result = await confirmProductImport(tenantId, normalized, userId, "create_skip_existing", options);
+  return { ...result, created: result.imported };
 }

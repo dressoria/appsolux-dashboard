@@ -2,7 +2,7 @@ import "@/lib/security/server-only";
 import { getPrismaClient } from "@/lib/db/prisma";
 import { Decimal } from "@prisma/client/runtime/library";
 import { updateBalance, syncLegacyStock } from "@/lib/core/inventory-stock";
-import type { InventoryMovementDirection, InventoryMovementType } from "@prisma/client";
+import type { Prisma, InventoryMovementDirection, InventoryMovementType } from "@prisma/client";
 
 export async function createMovement(
   tenantId: string,
@@ -23,10 +23,14 @@ export async function createMovement(
   },
   opts?: { allowNegative?: boolean },
 ) {
-  const prisma = getPrismaClient();
-  const allowNeg = opts?.allowNegative ?? false;
+  return getPrismaClient().$transaction(tx => createMovementInTransaction(tx, tenantId, data, opts));
+}
 
-  return prisma.$transaction(async (tx) => {
+export async function createMovementInTransaction(tx: Prisma.TransactionClient, tenantId: string, data: Parameters<typeof createMovement>[1], opts?: { allowNegative?: boolean }) {
+  const allowNeg = opts?.allowNegative ?? false;
+  const warehouse = await tx.inventoryWarehouse.findFirst({ where: { id: data.warehouseId, tenantId, active: true }, select: { id: true } });
+  const product = await tx.lightweightProduct.findFirst({ where: { id: data.productId, tenantId }, select: { id: true, trackInventory: true, type: true } });
+  if (!warehouse || !product || !product.trackInventory || product.type !== "PRODUCT") throw new Error("Producto o bodega no válidos para este movimiento.");
     if (data.sourceType && data.sourceId) {
       const existing = await tx.inventoryMovement.findFirst({
         where: {
@@ -54,7 +58,7 @@ export async function createMovement(
     await syncLegacyStock(tx, tenantId, data.productId);
 
     return movement;
-  });
+
 }
 
 export async function createAdjustment(

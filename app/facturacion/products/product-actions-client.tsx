@@ -1,5 +1,7 @@
 "use client";
 
+import { ImportOptions } from "@/components/appsolux/people/import-options";
+import type { ImportMode } from "@/lib/core/import-export-contracts";
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -24,6 +26,9 @@ async function request(url: string, body?: unknown) {
 
 export function ProductActionsClient({ selected, q, type }: Props) {
   const router = useRouter();
+  const [importMode, setImportMode] = useState<ImportMode>("create_skip_existing");
+  const [overwriteBlanks, setOverwriteBlanks] = useState(false);
+  const [applyInitialStock, setApplyInitialStock] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const busyRef = useRef(false);
   const [busy, setBusy] = useState(false);
@@ -54,12 +59,13 @@ export function ProductActionsClient({ selected, q, type }: Props) {
 
   return <>
     <Button size="sm" variant="outline" onClick={() => { setPanel("prices"); setChanges(null); setScope(selected.length ? "selected" : "filtered"); }}>Actualizar precios</Button>
+    <ImportOptions mode={importMode} setMode={mode => { setImportMode(mode); setPreview(null); }} overwrite={overwriteBlanks} setOverwrite={setOverwriteBlanks} opening={applyInitialStock} setOpening={setApplyInitialStock} />
     <Button size="sm" variant="outline" onClick={() => fileInput.current?.click()}>Importar</Button>
     <input ref={fileInput} type="file" accept=".csv,.xlsx" className="sr-only" aria-label="Archivo de productos CSV o XLSX" onChange={(event) => {
       const file = event.target.files?.[0]; event.target.value = "";
       if (!file) return;
       setPanel("import"); setPreview(null);
-      void run(async () => { setPreview(await previewProductImport(file)); });
+      void run(async () => { setPreview(await previewProductImport(file, importMode)); });
     }} />
     <Button asChild size="sm" variant="outline"><a href={PRODUCT_IMPORT_URLS.template} download="productos.xlsx" onClick={(event) => { event.preventDefault(); void download(PRODUCT_IMPORT_URLS.template, "productos.xlsx"); }}>Descargar formato</a></Button>
     <Button size="sm" variant="outline" onClick={() => router.push(type === "COMBO" ? "/facturacion/products" : "/facturacion/products?type=COMBO")}>{type === "COMBO" ? "Ver todos los productos" : "Combos"}</Button>
@@ -77,7 +83,7 @@ export function ProductActionsClient({ selected, q, type }: Props) {
         busy={busy}
         onToggle={(index) => setPreview((current) => current ? { ...current, rows: current.rows.map((row, i) => i === index ? toggleProductImportRow(row) : row) } : current)}
         onConfirm={() => void run(async () => {
-          const result = await confirmProductImportPreview(preview.rows, setPreview);
+          const result = await confirmProductImportPreview(preview.rows, setPreview, { importMode, overwriteBlanks, applyInitialStock });
           setPreview(null); setPanel(null); setMessage(`${result.imported} productos importados correctamente.`); router.refresh();
         })}
       />}
@@ -129,7 +135,7 @@ export function ProductActionsClient({ selected, q, type }: Props) {
 
 const IMPORT_STATUS_LABELS: Record<ProductImportPreviewRow["status"], string> = {
   READY: "Listo", SKIP_EXISTING: "Ya existe", SKIP_DUPLICATE_FILE: "Duplicado en archivo",
-  NEEDS_REVIEW: "Requiere revisión", EXCLUDED: "Excluido",
+  NEEDS_REVIEW: "Requiere revisión", EXCLUDED: "Excluido", UPDATE_EXISTING: "Actualizar existente",
 };
 
 export function ProductImportPreview({ preview, busy, onToggle, onConfirm }: {

@@ -14,7 +14,7 @@ export async function createBrand(
   data: { name: string; description?: string },
 ) {
   const prisma = getPrismaClient();
-  return prisma.inventoryBrand.create({ data: { tenantId, ...data } });
+  return prisma.inventoryBrand.create({ data: { tenantId, name: data.name, description: data.description } });
 }
 
 export async function updateBrand(
@@ -23,5 +23,5 @@ export async function updateBrand(
   data: { name?: string; description?: string; active?: boolean },
 ) {
   const prisma = getPrismaClient();
-  return prisma.inventoryBrand.update({ where: { id, tenantId }, data });
+  return prisma.inventoryBrand.update({ where: { id, tenantId }, data: Object.fromEntries(['name', 'description', 'active'].filter(key => key in data).map(key => [key, data[key as keyof typeof data]])) });
 }

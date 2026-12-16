@@ -156,7 +156,15 @@ test("supplier advances settle payable debt and their reversal restores the avai
 });
 test("closed accounting period rolls back the movement and cash difference", async (t) => {
   const s = setup(t, true);
-  s.seed("accountingPeriod", { status: "CLOSED", startDate: new Date("2000-01-01"), endDate: new Date("2100-01-01") });
+  const year = new Date().getUTCFullYear();
+
+  s.seed("accountingPeriod", {
+    status: "CLOSED",
+    year,
+    month: 0,
+    startDate: new Date(Date.UTC(year, 0, 1)),
+    endDate: new Date(Date.UTC(year, 11, 31, 23, 59, 59, 999)),
+  });
   await assert.rejects(manualMovement(actor, "BANK", { ...payment("closed-period", "10.00"), direction: "OUT", description: "Test" }), /cerrado/);
   assert.equal(s.rows("treasuryMovement").length, 0); assert.equal(s.rows("accountingJournalEntry").length, 0);
 });

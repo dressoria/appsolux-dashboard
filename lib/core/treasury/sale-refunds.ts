@@ -18,10 +18,13 @@ async function ledgerAccount(tx: Tx, tenantId: string, accountId: string, root: 
 async function refundJournal(tx: Tx, actor: Actor, input: {
   sourceId: string; amount: Prisma.Decimal; date: Date; debitAccountId: string; creditAccountId: string; description: string;
 }) {
+  await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${actor.tenantId}), hashtext('accounting-journal-number'))::text`;
+
   if (input.debitAccountId === input.creditAccountId) throw new TreasuryError("Las cuentas contables deben ser distintas.");
   if (await tx.accountingPeriod.findFirst({ where: {
     tenantId: actor.tenantId, status: { in: ["CLOSED", "LOCKED"] },
-    startDate: { lte: input.date }, endDate: { gte: input.date },
+    year: input.date.getUTCFullYear(),
+    month: { in: [0, input.date.getUTCMonth() + 1] },
   } })) throw new TreasuryError("El período contable está cerrado.", 409);
   const entry = await tx.accountingJournalEntry.create({ data: {
     tenantId: actor.tenantId, number: `ADJDEV-${input.sourceId}`, date: input.date,

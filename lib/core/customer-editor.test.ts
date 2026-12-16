@@ -37,6 +37,7 @@ let createApi: typeof import("../../app/api/basic/customers/route");
 let updateApi: typeof import("../../app/api/basic/customers/[customerId]/route");
 
 test.before(async () => {
+  mock.module("next/headers", { namedExports: { cookies: async () => ({ get: () => undefined }) } });
   mock.module(resolve("lib/security/server-only.ts"), { namedExports: {} });
   mock.module(resolve("lib/db/prisma.ts"), { namedExports: { getPrismaClient: () => db } });
   mock.module(resolve("lib/core/tenant-operational-access.ts"), { namedExports: { requireTenantOperationalAccess: async () => undefined } });

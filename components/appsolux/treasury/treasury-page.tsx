@@ -6,9 +6,46 @@ import {
   type TreasuryView,
 } from "@/config/treasury-navigation";
 import { TreasuryClient } from "./treasury-client";
+import {
+  getTenantCommercialPlan,
+  checkModuleAccess,
+} from "@/lib/core/capabilities";
+import { ModuleGateLayout } from "@/components/appsolux/billing/module-gate-layout";
+import { treasuryViewAccess } from "@/config/treasury-access";
 
 export async function TreasuryPage({ view }: { view: TreasuryView }) {
   const { tenant } = await requireDashboardSession();
+  const plan = await getTenantCommercialPlan(tenant.id);
+
+  function canAccess(view: string) {
+    const level = treasuryViewAccess(view);
+
+    if (level === "basic") return true;
+
+    return checkModuleAccess(
+      plan,
+      level === "business" ? "treasury" : "advanced_treasury",
+    ).allowed;
+  }
+
+  const navigation = TREASURY_NAVIGATION.map(group => ({
+    ...group,
+    items: [...group.items].filter(entry => canAccess(entry.view)),
+  })).filter(group => group.items.length > 0);
+
+  const level = treasuryViewAccess(view);
+
+  if (!canAccess(view)) {
+    return (
+      <ModuleGateLayout
+        tenantId={tenant.id}
+        moduleKey={level === "business" ? "treasury" : "advanced_treasury"}
+      >
+        <></>
+      </ModuleGateLayout>
+    );
+  }
+
   const item = TREASURY_NAVIGATION.flatMap((group) => [...group.items]).find(
     (entry) => entry.view === view,
   );
@@ -33,7 +70,7 @@ export async function TreasuryPage({ view }: { view: TreasuryView }) {
           >
             Resumen
           </Link>
-          {TREASURY_NAVIGATION.map((group) => (
+          {navigation.map((group) => (
             <details
               key={group.title}
               className="relative rounded-lg border bg-background px-3 py-2 text-sm"

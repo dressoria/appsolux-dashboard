@@ -46,13 +46,8 @@ export const SRI_CONFIGURATION_NAVIGATION = [
     description: "Numeración de comprobantes por punto de emisión.",
   },
   {
-    title: "Ambiente SRI",
-    href: "/facturacion/sri/environment",
-    description: "Consulta y gestiona el ambiente fiscal existente.",
-  },
-  {
     title: "Credenciales SRI",
-    href: "/facturacion/configuration",
+    href: "/facturacion/automations",
     description: "Usuario y contraseña para acceso al portal del SRI.",
   },
 ] as const;

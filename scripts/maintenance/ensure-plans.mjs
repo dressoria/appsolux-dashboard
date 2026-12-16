@@ -2,19 +2,24 @@ import { PrismaClient } from "@prisma/client";
 
 const prisma = new PrismaClient();
 
-const plans = [
-  {
+// Catálogo comercial definitivo de Facturom.
+// Mantener sincronizado con lib/core/plans.ts.
+const UNLIMITED_PLAN_LIMIT = Number.MAX_SAFE_INTEGER;
+
+const plans = Object.values({
+  free: {
     key: "free",
-    name: "Free",
-    description: "Modo basico para iniciar ventas, clientes y stock simple.",
+    name: "Básico",
+    description: "Todo lo necesario para facturar y controlar un pequeño negocio.",
     limits: {
-      products: 20,
-      customers: 20,
-      receipts: 20,
-      openOrders: 10,
-      activeCredits: 5,
+      products: UNLIMITED_PLAN_LIMIT,
+      customers: UNLIMITED_PLAN_LIMIT,
+      receipts: UNLIMITED_PLAN_LIMIT,
+      openOrders: UNLIMITED_PLAN_LIMIT,
+      activeCredits: UNLIMITED_PLAN_LIMIT,
       users: 1,
       warehouses: 1,
+      issuePoints: 1,
     },
     features: {
       basic_pos: true,
@@ -23,23 +28,24 @@ const plans = [
       basic_sales: true,
       basic_credit: true,
       dedicated_erp: false,
-      sri: false,
+      sri: true,
       advanced_reports: false,
       automations: false,
     },
   },
-  {
+  trial: {
     key: "trial",
-    name: "Trial",
-    description: "Prueba del modo basico antes de activar un plan pagado.",
+    name: "Negocio",
+    description: "Acceso al plan Negocio durante 7 días de prueba.",
     limits: {
-      products: 50,
-      customers: 50,
-      receipts: 50,
-      openOrders: 20,
-      activeCredits: 10,
-      users: 1,
-      warehouses: 1,
+      products: UNLIMITED_PLAN_LIMIT,
+      customers: UNLIMITED_PLAN_LIMIT,
+      receipts: UNLIMITED_PLAN_LIMIT,
+      openOrders: UNLIMITED_PLAN_LIMIT,
+      activeCredits: UNLIMITED_PLAN_LIMIT,
+      users: 5,
+      warehouses: 3,
+      issuePoints: 3,
     },
     features: {
       basic_pos: true,
@@ -48,23 +54,24 @@ const plans = [
       basic_sales: true,
       basic_credit: true,
       dedicated_erp: false,
-      sri: false,
-      advanced_reports: false,
+      sri: true,
+      advanced_reports: true,
       automations: false,
     },
   },
-  {
+  pro: {
     key: "pro",
-    name: "Pro",
-    description: "Plan operativo con ERP dedicado y reportes avanzados.",
+    name: "Negocio",
+    description: "Compras, inventario avanzado, cartera y reportes avanzados.",
     limits: {
-      products: 5000,
-      customers: 5000,
-      receipts: 10000,
-      openOrders: 1000,
-      activeCredits: 500,
-      users: 10,
-      warehouses: 5,
+      products: UNLIMITED_PLAN_LIMIT,
+      customers: UNLIMITED_PLAN_LIMIT,
+      receipts: UNLIMITED_PLAN_LIMIT,
+      openOrders: UNLIMITED_PLAN_LIMIT,
+      activeCredits: UNLIMITED_PLAN_LIMIT,
+      users: 5,
+      warehouses: 3,
+      issuePoints: 3,
     },
     features: {
       basic_pos: true,
@@ -73,23 +80,24 @@ const plans = [
       basic_sales: true,
       basic_credit: true,
       dedicated_erp: true,
-      sri: "future",
+      sri: true,
       advanced_reports: true,
       automations: true,
     },
   },
-  {
+  enterprise: {
     key: "enterprise",
-    name: "Enterprise",
-    description: "Plan con limites altos, ERP dedicado y soporte manual.",
+    name: "Empresarial",
+    description: "Gestión avanzada para equipos y operaciones más grandes.",
     limits: {
-      products: 100000,
-      customers: 100000,
-      receipts: 100000,
-      openOrders: 10000,
-      activeCredits: 10000,
-      users: 100,
-      warehouses: 50,
+      products: UNLIMITED_PLAN_LIMIT,
+      customers: UNLIMITED_PLAN_LIMIT,
+      receipts: UNLIMITED_PLAN_LIMIT,
+      openOrders: UNLIMITED_PLAN_LIMIT,
+      activeCredits: UNLIMITED_PLAN_LIMIT,
+      users: 20,
+      warehouses: 20,
+      issuePoints: 20,
     },
     features: {
       basic_pos: true,
@@ -98,14 +106,28 @@ const plans = [
       basic_sales: true,
       basic_credit: true,
       dedicated_erp: true,
-      sri: "manual",
+      sri: true,
       advanced_reports: true,
       automations: true,
     },
   },
-];
+});
 
 async function main() {
+  const columns = await prisma.$queryRaw`
+    SELECT column_name
+    FROM information_schema.columns
+    WHERE table_schema = current_schema()
+      AND table_name = 'TenantSubscription'
+      AND column_name = 'legacyCapacity'
+  `;
+
+  if (columns.length !== 1) {
+    throw new Error(
+      "Ejecuta primero la migración de capacidades comerciales."
+    );
+  }
+
   for (const plan of plans) {
     await prisma.plan.upsert({
       where: { key: plan.key },

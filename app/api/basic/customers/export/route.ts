@@ -1,9 +1,13 @@
+import { withSupportAudit } from "@/lib/core/support-route-audit";
+import { importActor, importErrorResponse } from "@/lib/core/import-http";
+import { csvBuffer } from "@/lib/core/import-export-contracts";
 import ExcelJS from "exceljs";
-import { NextResponse } from "next/server";
-import { getCurrentUser } from "@/lib/auth/current-user";
+
+
 import { getPrismaClient } from "@/lib/db/prisma";
-import { getCurrentTenant } from "@/lib/tenant/current-tenant";
+
 import { generatePdfTable } from "@/lib/core/pdf-table";
+import { customerColumns } from "@/lib/core/customer-import";
 
 const BRAND_HEX = "1E52F1";
 
@@ -18,11 +22,9 @@ function resolveUserNames(
   return map;
 }
 
-export async function GET(request: Request) {
-  const user = await getCurrentUser();
-  if (!user)
-    return NextResponse.json({ message: "Sesión requerida." }, { status: 401 });
-  const tenant = await getCurrentTenant(user);
+async function GETHandler(request: Request) {
+  try {
+  const { tenant } = await importActor("customers", false);
   const params = new URL(request.url).searchParams;
   const q = params.get("q")?.trim();
   const type = params.get("type");
@@ -124,40 +126,43 @@ export async function GET(request: Request) {
   }
 
   const workbook = new ExcelJS.Workbook();
+  workbook.creator = "Facturom";
   const sheet = workbook.addWorksheet("Clientes");
-  sheet.columns = [
-    { header: "Tipo", key: "type", width: 18 },
-    { header: "Identificación", key: "identification", width: 20 },
-    { header: "Razón social / Nombre", key: "name", width: 34 },
-    { header: "Nombre comercial", key: "tradeName", width: 28 },
-    { header: "Origen", key: "origin", width: 18 },
-    { header: "Email", key: "email", width: 28 },
-    { header: "Teléfono", key: "phone", width: 20 },
-    { header: "Dirección", key: "address", width: 35 },
-    { header: "Provincia", key: "province", width: 18 },
-    { header: "Ciudad", key: "city", width: 18 },
-    { header: "Vendedor", key: "seller", width: 22 },
-    { header: "Registro", key: "createdAt", width: 16 },
-    { header: "Estado", key: "status", width: 12 },
-  ];
+
+  const importableHeaders = [...customerColumns] as string[];
+  const allHeaders = [...importableHeaders, "vendedor", "registro"];
+  sheet.columns = allHeaders.map((h) => ({
+    header: h,
+    key: h,
+    width: h === "name" || h === "address" ? 34 : h === "tradeName" || h === "email" ? 28 : 18,
+  }));
 
   for (const c of customers) {
     sheet.addRow({
-      type: c.identificationType,
-      identification: c.identification,
+      isActive: c.isActive ? "true" : "false",
+      internalCode: c.internalCode ?? "",
+      identificationType: c.identificationType ?? "",
+      identification: c.identification ?? "",
       name: c.name,
-      tradeName: c.tradeName,
-      origin: c.customerOrigin,
-      email: c.email,
-      phone: c.phone,
-      address: c.address,
-      province: c.province,
-      city: c.city,
-      seller: c.assignedSellerId
+      tradeName: c.tradeName ?? "",
+      email: c.email ?? "",
+      phone: c.phone ?? "",
+      address: c.address ?? "",
+      country: c.country ?? "Ecuador",
+      province: c.province ?? "",
+      city: c.city ?? "",
+      parish: c.parish ?? "",
+      sector: c.sector ?? "",
+      zone: c.zone ?? "",
+      customerType: c.customerType ?? "",
+      customerOrigin: c.customerOrigin ?? "",
+      groupName: c.groupName ?? "",
+      notes: c.notes ?? "",
+      vendedor: c.assignedSellerId
         ? (sellerMap.get(c.assignedSellerId) ?? "—")
         : "",
-      createdAt: dateFormatter.format(c.createdAt),
-      status: c.isActive ? "Activo" : "Inactivo",
+      registro: dateFormatter.format(c.createdAt),
+      estado: c.isActive ? "Activo" : "Inactivo",
     });
   }
 
@@ -187,12 +192,30 @@ export async function GET(request: Request) {
     }
   }
 
+  const instrSheet = workbook.addWorksheet("Instrucciones");
+  instrSheet.addRows([
+    ["Este archivo es compatible con Importar clientes de Facturom."],
+    [],
+    ["Las columnas vendedor, registro y estado son informativas y se ignoran al importar."],
+    ["Puedes cargar este archivo en otra empresa/tenant autorizada."],
+    ["Clientes con la misma identificación se omiten automáticamente (no se duplican)."],
+  ]);
+  instrSheet.getColumn(1).width = 80;
+
+  if (params.get("format") === "csv") {
+    const rows = sheet.getRows(2, customers.length)?.map(row => (row.values as unknown[]).slice(1)) ?? [];
+    return new Response(new Uint8Array(csvBuffer(allHeaders, rows)), { headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": 'attachment; filename="customers.csv"' } });
+  }
   const buffer = await workbook.xlsx.writeBuffer();
+  const today = new Date().toISOString().slice(0, 10);
   return new Response(Buffer.from(buffer), {
     headers: {
       "Content-Type":
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-      "Content-Disposition": 'attachment; filename="clientes.xlsx"',
+      "Content-Disposition": `attachment; filename="facturom-clientes-${today}.xlsx"`,
     },
   });
+  } catch (error) { return importErrorResponse(error); }
 }
+
+export const GET = withSupportAudit(GETHandler);

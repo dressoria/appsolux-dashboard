@@ -10,7 +10,8 @@ describe("§1 Clerk logout hotfix", () => {
   test("§1.1 uses Clerk signOut instead of custom logout", () => {
     assert.ok(logoutButton.includes("useClerk"), "imports useClerk hook");
     assert.ok(logoutButton.includes("signOut"), "calls signOut");
-    assert.ok(!logoutButton.includes('fetch("/api/auth/logout"'), "no longer calls custom logout API");
+    const clerkBranch = logoutButton.slice(logoutButton.indexOf("function ClerkLogoutButton"), logoutButton.indexOf("function SessionLogoutButton"));
+    assert.ok(!clerkBranch.includes('fetch("/api/auth/logout"'), "Clerk branch uses its own signOut");
   });
 
   test("§1.2 redirects to public home after logout", () => {

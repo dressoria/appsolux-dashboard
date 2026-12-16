@@ -1,9 +1,11 @@
 "use client";
 
+import { AccountsImport } from "@/components/appsolux/people/accounts-import";
 import { useState } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { AccountingAction } from "../accounting-action";
 
 type Account = {
   id: string;
@@ -22,6 +24,7 @@ type Account = {
 };
 
 type Props = {
+  canWrite: boolean;
   initialAccounts: Account[];
   hasPlan: boolean;
   planName: string | null;
@@ -43,8 +46,27 @@ const ROOT_TYPE_COLORS: Record<string, string> = {
   COST_EXPENSE: "text-orange-600 dark:text-orange-400",
 };
 
-export function ChartOfAccountsClient({ initialAccounts, hasPlan, planName }: Props) {
+export function ChartOfAccountsClient({ initialAccounts, hasPlan, planName, canWrite }: Props) {
   const [search, setSearch] = useState("");
+  const [operationError, setOperationError] = useState("");
+
+  async function deactivate(id: string) {
+    if (!canWrite) return;
+    if (!window.confirm("¿Confirmas desactivar esta cuenta contable?")) return;
+    setOperationError("");
+    try {
+      const res = await fetch(`/api/accounting/accounts/${id}`, {
+        method: "DELETE",
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.message || data.error || "No se pudo desactivar.");
+      }
+      window.location.reload();
+    } catch (err) {
+      setOperationError(err instanceof Error ? err.message : "Error al desactivar.");
+    }
+  }
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
   const [filterType, setFilterType] = useState<string>("ALL");
   const [initializing, setInitializing] = useState(false);
@@ -145,6 +167,12 @@ export function ChartOfAccountsClient({ initialAccounts, hasPlan, planName }: Pr
 
   return (
     <div className="space-y-4">
+      {canWrite && <AccountsImport />}
+      {operationError && (
+        <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+          {operationError}
+        </div>
+      )}
       <div className="flex items-center justify-between gap-4 flex-wrap">
         <div>
           <p className="text-sm text-muted-foreground">
@@ -175,6 +203,43 @@ export function ChartOfAccountsClient({ initialAccounts, hasPlan, planName }: Pr
       </div>
 
       <div className="flex gap-2 flex-wrap">
+        {canWrite && (
+          <AccountingAction
+            title="+ Nueva cuenta"
+            endpoint="/api/accounting/accounts"
+            initial={{
+              rootType: "ASSET",
+              normalBalance: "DEBIT",
+              isGroup: "false",
+              allowsPosting: "true",
+            }}
+            fields={[
+              { key: "code", label: "Código contable", required: true },
+              { key: "name", label: "Nombre de la cuenta", required: true },
+              { key: "parentId", label: "Cuenta superior",
+                options: initialAccounts.filter(a => a.isGroup && a.active)
+                  .map(a => ({ value: a.id, label: `${a.code} — ${a.name}` })) },
+              { key: "rootType", label: "Clasificación", required: true,
+                options: Object.entries(ROOT_TYPE_LABELS)
+                  .map(([value, label]) => ({ value, label })) },
+              { key: "normalBalance", label: "Naturaleza", required: true,
+                options: [
+                  { value: "DEBIT", label: "Deudora" },
+                  { value: "CREDIT", label: "Acreedora" },
+                ] },
+              { key: "isGroup", label: "Cuenta agrupadora", type: "boolean",
+                required: true, options: [
+                  { value: "true", label: "Sí" },
+                  { value: "false", label: "No" },
+                ] },
+              { key: "allowsPosting", label: "Permite movimientos", type: "boolean",
+                required: true, options: [
+                  { value: "true", label: "Sí" },
+                  { value: "false", label: "No" },
+                ] },
+              { key: "f101Code", label: "Casillero F101" },
+            ]}/>
+        )}
         <Button variant="outline" size="sm" onClick={expandAll}>
           Expandir todo
         </Button>
@@ -184,6 +249,7 @@ export function ChartOfAccountsClient({ initialAccounts, hasPlan, planName }: Pr
         <Button variant="outline" size="sm" onClick={handleExport}>
           Exportar Excel
         </Button>
+        <Button variant="outline" size="sm" asChild><a download href="/api/accounting/reports/export?report=chart&format=csv">Exportar CSV importable</a></Button>
         <Button variant="outline" size="sm" onClick={handleInitialize} disabled={initializing}>
           {initializing ? "..." : "Restaurar faltantes"}
         </Button>
@@ -205,6 +271,7 @@ export function ChartOfAccountsClient({ initialAccounts, hasPlan, planName }: Pr
                 <th className="px-4 py-3 text-center font-medium">Nat.</th>
                 <th className="px-4 py-3 text-center font-medium">Mov.</th>
                 <th className="px-4 py-3 text-center font-medium">F101</th>
+                {canWrite && <th className="px-4 py-3 text-right font-medium">Acciones</th>}
               </tr>
             </thead>
             <tbody>
@@ -246,11 +313,33 @@ export function ChartOfAccountsClient({ initialAccounts, hasPlan, planName }: Pr
                   <td className="px-4 py-2 text-center text-xs text-muted-foreground">
                     {account.f101Code ?? ""}
                   </td>
+                  {canWrite && (
+                    <td className="px-4 py-2">
+                      <div className="flex justify-end gap-2">
+                        <AccountingAction
+                          title="Editar"
+                          endpoint={`/api/accounting/accounts/${account.id}`}
+                          method="PATCH"
+                          initial={{
+                            name: account.name,
+                            f101Code: account.f101Code ?? "",
+                          }}
+                          fields={[
+                            { key: "name", label: "Nombre", required: true },
+                            { key: "f101Code", label: "Casillero F101" },
+                          ]}/>
+                        <Button variant="outline" size="sm"
+                          onClick={() => deactivate(account.id)}>
+                          Desactivar
+                        </Button>
+                      </div>
+                    </td>
+                  )}
                 </tr>
               ))}
               {visible.length === 0 && (
                 <tr>
-                  <td colSpan={6} className="px-4 py-8 text-center text-muted-foreground">
+                  <td colSpan={canWrite ? 7 : 6} className="px-4 py-8 text-center text-muted-foreground">
                     {search ? "Sin resultados" : "Plan de cuentas vacío."}
                   </td>
                 </tr>

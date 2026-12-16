@@ -1,3 +1,5 @@
+import { parseAccountingReportDate } from "@/lib/core/accounting-report-dates";
+import { hasPermission } from "@/lib/auth/permissions";
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { getCurrentTenant } from "@/lib/tenant/current-tenant";
@@ -8,6 +10,9 @@ import { getActivePlan } from "@/lib/core/accounting-plan";
 export async function GET(req: NextRequest) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Sesión requerida." }, { status: 401 });
+  if (user.supportSession || !hasPermission(user, "erp:read")) {
+    return NextResponse.json({ error: "Permiso contable requerido." }, { status: 403 });
+  }
   const tenant = await getCurrentTenant(user);
   const gate = await gateModuleApiAccess(tenant.id, "accounting");
   if (gate) return NextResponse.json(gate.body, { status: gate.status });
@@ -17,6 +22,15 @@ export async function GET(req: NextRequest) {
 
   const sp = req.nextUrl.searchParams;
   const dateTo = sp.get("dateTo");
+  try {
+    if (dateTo) parseAccountingReportDate(dateTo, true);
+
+  } catch (error) {
+    return NextResponse.json({
+      error: error instanceof Error ? error.message : "Fechas inválidas.",
+    }, { status: 400 });
+  }
+
 
   if (!dateTo) {
     return NextResponse.json({ error: "Parámetro requerido: dateTo." }, { status: 400 });
@@ -25,7 +39,7 @@ export async function GET(req: NextRequest) {
   const result = await getBalanceSheet(tenant.id, {
     planId: plan.id,
     dateFrom: new Date(0),
-    dateTo: new Date(dateTo),
+    dateTo: parseAccountingReportDate(dateTo, true),
   });
 
   return NextResponse.json(result);

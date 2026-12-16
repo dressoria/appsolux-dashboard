@@ -1,10 +1,11 @@
+import { withSupportAudit } from "@/lib/core/support-route-audit";
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { getCurrentTenant } from "@/lib/tenant/current-tenant";
 import { gateModuleApiAccess } from "@/lib/core/capabilities";
 import { getWarehouseById, updateWarehouse } from "@/lib/core/inventory-warehouses";
 
-export async function GET(
+async function GETHandler(
   _req: NextRequest,
   { params }: { params: Promise<{ warehouseId: string }> },
 ) {
@@ -19,7 +20,7 @@ export async function GET(
   return NextResponse.json(warehouse);
 }
 
-export async function PATCH(
+async function PATCHHandler(
   req: NextRequest,
   { params }: { params: Promise<{ warehouseId: string }> },
 ) {
@@ -33,3 +34,6 @@ export async function PATCH(
   const warehouse = await updateWarehouse(tenant.id, warehouseId, body);
   return NextResponse.json(warehouse);
 }
+
+export const GET = withSupportAudit(GETHandler);
+export const PATCH = withSupportAudit(PATCHHandler);

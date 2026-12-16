@@ -134,7 +134,7 @@ function debt(
 }
 
 test("navigation has five exact submenus and no standalone Cobros/Pagos; legacy URLs redirect", () => {
-  const group = buildSidebarNavigation({} as TenantModeState).find(
+  const group = buildSidebarNavigation({} as TenantModeState, "ENTERPRISE").find(
     (g) => g.key === "treasury",
   );
   assert.ok(group);

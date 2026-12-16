@@ -38,7 +38,7 @@ async function getCurrentUserFromRealSession(): Promise<AppsoluxUser | null> {
   }
 }
 
-export async function getCurrentUser(): Promise<AppsoluxUser | null> {
+async function resolveCurrentUser(): Promise<AppsoluxUser | null> {
   const provider = getAppsoluxAuthProvider();
 
   if (isClerkAuth(provider)) {
@@ -74,4 +74,12 @@ export async function requireCurrentUser(): Promise<AppsoluxUser> {
   }
 
   return user;
+}
+
+
+export async function getCurrentUser(): Promise<AppsoluxUser | null> {
+  const user = await resolveCurrentUser();
+  if (!user) return null;
+  const { resolveSupportUser } = await import("@/lib/core/admin-support-context");
+  return resolveSupportUser(user);
 }

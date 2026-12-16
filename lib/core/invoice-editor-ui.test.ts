@@ -46,6 +46,7 @@ test.before(async () => {
   mock.module(resolve("lib/db/prisma.ts"), { namedExports: { getPrismaClient: () => db } });
   mock.module(resolve("lib/auth/current-user.ts"), { namedExports: { getCurrentUser: async () => authenticated ? { id: "user-a", role: userRole } : null } });
   mock.module(resolve("lib/tenant/current-tenant.ts"), { namedExports: { getCurrentTenant: async () => ({ id: tenantId }) } });
+  mock.module(resolve("lib/core/capabilities.ts"), { namedExports: { gateModuleApiAccess: async () => null, requireModuleApiAccess: async () => {}, getTenantCommercialPlan: async () => "ENTERPRISE", checkModuleAccess: () => ({ allowed: true }), planMeetsMinimum: () => true, getPlanDisplayName: () => "Empresarial", getModuleGate: () => ({}), ModuleAccessError: class extends Error {}, getModuleAccessErrorResponse: () => null } });
   sellerService = await import("./invoice-sellers");
   createDraft = await import("../../app/api/facturacion/drafts/route");
   draftApi = await import("../../app/api/facturacion/drafts/[draftId]/route");

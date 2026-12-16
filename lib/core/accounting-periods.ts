@@ -22,8 +22,12 @@ export async function getPeriodByYearMonth(
 }
 
 export async function ensurePeriodOpen(tenantId: string, date: Date) {
-  const year = date.getFullYear();
-  const month = date.getMonth() + 1;
+  if (!Number.isFinite(date.getTime())) {
+    throw new Error("Fecha contable inválida.");
+  }
+
+  const year = date.getUTCFullYear();
+  const month = date.getUTCMonth() + 1;
 
   const prisma = getPrismaClient();
   const period = await prisma.accountingPeriod.findFirst({
@@ -42,47 +46,111 @@ export async function ensurePeriodOpen(tenantId: string, date: Date) {
   }
 }
 
+
 export async function updatePeriodStatus(
   tenantId: string,
   periodId: string,
   status: AccountingPeriodStatus,
   userId: string,
 ) {
-  const prisma = getPrismaClient();
-
-  const period = await prisma.accountingPeriod.findFirst({
-    where: { id: periodId, tenantId },
-  });
-  if (!period) throw new Error("Período no encontrado");
-
-  if (period.status === "LOCKED" && status !== "LOCKED") {
-    throw new Error("Un período bloqueado no se puede reabrir");
+  if (!["OPEN", "CLOSED", "LOCKED"].includes(status)) {
+    throw new Error("Estado contable inválido.");
   }
 
-  const result = await prisma.accountingPeriod.update({
-    where: { id: periodId },
-    data: {
-      status,
-      ...(status === "CLOSED" || status === "LOCKED"
-        ? { closedAt: new Date(), closedByUserId: userId }
-        : {}),
-    },
-  });
+  return getPrismaClient().$transaction(async tx => {
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${tenantId}), hashtext('accounting-journal-number'))::text`;
 
-  if (period.status === "CLOSED" && status === "OPEN") {
-    await prisma.auditLog.create({
+    const period = await tx.accountingPeriod.findFirst({
+      where: { id: periodId, tenantId },
+    });
+
+    if (!period) throw new Error("Período no encontrado");
+
+    if (period.status === status) return period;
+
+    if (period.status === "LOCKED") {
+      throw new Error("Un período bloqueado no se puede reabrir.");
+    }
+
+    if (status === "OPEN") {
+      const annual = await tx.accountingPeriod.findFirst({
+        where: {
+          tenantId,
+          year: period.year,
+          month: 0,
+          status: { in: ["CLOSED", "LOCKED"] },
+          id: { not: period.id },
+        },
+      });
+
+      if (annual) {
+        throw new Error("El ejercicio anual está cerrado.");
+      }
+
+      const closing = await tx.accountingJournalEntry.findFirst({
+        where: {
+          tenantId,
+          sourceType: "CLOSING",
+          sourceId: `closing-${period.year}`,
+          status: "POSTED",
+        },
+      });
+
+      if (closing) {
+        throw new Error(
+          "Existe un asiento de cierre. Se requiere un procedimiento de reapertura contable."
+        );
+      }
+    }
+
+    if (status === "CLOSED" || status === "LOCKED") {
+      const drafts = await tx.accountingJournalEntry.count({
+        where: {
+          tenantId,
+          status: "DRAFT",
+          date: {
+            gte: period.startDate,
+            lte: period.endDate,
+          },
+        },
+      });
+
+      if (drafts > 0) {
+        throw new Error(
+          `Existen ${drafts} asientos pendientes de contabilizar.`
+        );
+      }
+    }
+
+    const result = await tx.accountingPeriod.update({
+      where: { id: periodId, tenantId, status: period.status },
+      data: {
+        status,
+        closedAt: status === "OPEN" ? null : new Date(),
+        closedByUserId: status === "OPEN" ? null : userId,
+      },
+    });
+
+    await tx.auditLog.create({
       data: {
         tenantId,
         userId,
-        action: "accounting.period_reopened",
+        action: status === "OPEN"
+          ? "accounting.period_reopened"
+          : "accounting.period_status_changed",
         entityType: "AccountingPeriod",
         entityId: periodId,
-        metadata: { year: period.year, month: period.month, previousStatus: period.status },
+        metadata: {
+          year: period.year,
+          month: period.month,
+          previousStatus: period.status,
+          nextStatus: status,
+        },
       },
     });
-  }
 
-  return result;
+    return result;
+  });
 }
 
 export async function createPeriod(
@@ -91,12 +159,18 @@ export async function createPeriod(
 ) {
   const prisma = getPrismaClient();
   const month = data.month ?? 0;
+  if (!Number.isInteger(data.year) || data.year < 1900 || data.year > 9999 ||
+      !Number.isInteger(month) || month < 0 || month > 12) {
+    throw new Error("Año o mes contable inválido.");
+  }
   const startDate =
-    month > 0 ? new Date(data.year, month - 1, 1) : new Date(data.year, 0, 1);
+    month > 0
+      ? new Date(Date.UTC(data.year, month - 1, 1))
+      : new Date(Date.UTC(data.year, 0, 1));
   const endDate =
     month > 0
-      ? new Date(data.year, month, 0, 23, 59, 59, 999)
-      : new Date(data.year, 11, 31, 23, 59, 59, 999);
+      ? new Date(Date.UTC(data.year, month, 0, 23, 59, 59, 999))
+      : new Date(Date.UTC(data.year, 11, 31, 23, 59, 59, 999));
 
   return prisma.accountingPeriod.create({
     data: {

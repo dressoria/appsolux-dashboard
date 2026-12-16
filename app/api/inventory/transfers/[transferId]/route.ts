@@ -1,10 +1,11 @@
+import { withSupportAudit } from "@/lib/core/support-route-audit";
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { getCurrentTenant } from "@/lib/tenant/current-tenant";
 import { gateModuleApiAccess } from "@/lib/core/capabilities";
 import { getTransferById } from "@/lib/core/inventory-transfers";
 
-export async function GET(
+async function GETHandler(
   _req: NextRequest,
   { params }: { params: Promise<{ transferId: string }> },
 ) {
@@ -19,3 +20,5 @@ export async function GET(
   if (!transfer) return NextResponse.json({ error: "Transferencia no encontrada." }, { status: 404 });
   return NextResponse.json(transfer);
 }
+
+export const GET = withSupportAudit(GETHandler);

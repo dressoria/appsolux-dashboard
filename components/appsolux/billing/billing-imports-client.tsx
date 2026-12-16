@@ -1,4 +1,6 @@
 "use client";
+import { ImportOptions } from "@/components/appsolux/people/import-options";
+import type { ImportMode } from "@/lib/core/import-export-contracts";
 
 import { useMemo, useState } from "react";
 import { AlertTriangle, Download, FileSpreadsheet, Upload, Users } from "lucide-react";
@@ -50,7 +52,7 @@ export function BillingImportsClient({ initialType, history }: Props) {
   const [csvText, setCsvText] = useState("");
   const [preview, setPreview] = useState<BillingImportPreviewResult | null>(null);
   const [result, setResult] = useState<BillingImportConfirmResult | null>(null);
-  const [updateExisting, setUpdateExisting] = useState(true);
+  const [importMode, setImportMode] = useState<ImportMode>("create_skip_existing");
   const [isPreviewing, setIsPreviewing] = useState(false);
   const [isConfirming, setIsConfirming] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -62,7 +64,7 @@ export function BillingImportsClient({ initialType, history }: Props) {
   const readyToConfirm = useMemo(() => {
     if (!preview) return false;
     if (preview.blockers.length > 0) return false;
-    return preview.rows.some((row) => row.status !== "error");
+    return preview.rows.some((row) => row.status !== "error" && row.action !== "skip");
   }, [preview]);
 
   async function readFile(file: File) {
@@ -91,7 +93,7 @@ export function BillingImportsClient({ initialType, history }: Props) {
       const response = await fetch("/api/billing/imports/preview", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ type, csvText }),
+        body: JSON.stringify({ type, csvText, importMode }),
       });
       const payload = (await response.json()) as PreviewResponse;
       if (!response.ok || !payload.success) {
@@ -119,7 +121,7 @@ export function BillingImportsClient({ initialType, history }: Props) {
       const response = await fetch("/api/billing/imports/confirm", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ type, csvText, updateExisting }),
+        body: JSON.stringify({ type, csvText, importMode }),
       });
       const payload = (await response.json()) as ConfirmResponse;
       if (!response.ok || !payload.success) {
@@ -203,14 +205,7 @@ export function BillingImportsClient({ initialType, history }: Props) {
             </div>
           </div>
 
-          <label className="flex items-center gap-2 text-sm text-slate-600">
-            <input
-              type="checkbox"
-              checked={updateExisting}
-              onChange={(event) => setUpdateExisting(event.target.checked)}
-            />
-            Actualizar registros existentes cuando haya match.
-          </label>
+          <ImportOptions mode={importMode} setMode={value => { setImportMode(value); setPreview(null); }} overwrite={false} setOverwrite={() => undefined} allowOverwrite={false} />
 
           <div className="flex flex-wrap gap-2">
             <Button type="button" onClick={handlePreview} disabled={isPreviewing}>

@@ -1,5 +1,6 @@
 "use client";
 
+import { sanitizeCellValue } from "@/lib/core/import-export-contracts";
 import { Button } from "@/components/ui/button";
 
 type CsvColumn<TRow extends object> = {
@@ -25,7 +26,7 @@ function sanitizeFilename(filename: string) {
 
 function escapeCsvValue(value: unknown) {
   const text =
-    value === null || typeof value === "undefined" ? "" : String(value);
+    sanitizeCellValue(value);
 
   return `"${text.replace(/"/g, '""')}"`;
 }
@@ -60,7 +61,7 @@ export function ExportCsvButton<TRow extends object>({
       onClick={handleExport}
       disabled={rows.length === 0}
     >
-      Exportar CSV
+      Exportar reporte CSV
     </Button>
   );
 }

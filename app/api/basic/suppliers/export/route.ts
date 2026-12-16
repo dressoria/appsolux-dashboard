@@ -1,20 +1,20 @@
+import { withSupportAudit } from "@/lib/core/support-route-audit";
+import { importActor, importErrorResponse } from "@/lib/core/import-http";
+import { csvBuffer } from "@/lib/core/import-export-contracts";
 import ExcelJS from "exceljs";
-import { NextResponse } from "next/server";
-import { getCurrentUser } from "@/lib/auth/current-user";
+
+
 import { getPrismaClient } from "@/lib/db/prisma";
-import { getCurrentTenant } from "@/lib/tenant/current-tenant";
-import { gateModuleApiAccess } from "@/lib/core/capabilities";
+
+
 import { generatePdfTable } from "@/lib/core/pdf-table";
+import { supplierColumns } from "@/lib/core/supplier-import";
 
 const BRAND_HEX = "1E52F1";
 
-export async function GET(request: Request) {
-  const user = await getCurrentUser();
-  if (!user)
-    return NextResponse.json({ message: "Sesión requerida." }, { status: 401 });
-  const tenant = await getCurrentTenant(user);
-  const gate = await gateModuleApiAccess(tenant.id, "suppliers");
-  if (gate) return NextResponse.json(gate.body, { status: gate.status });
+async function GETHandler(request: Request) {
+  try {
+  const { tenant } = await importActor("suppliers", false);
   const params = new URL(request.url).searchParams;
   const q = params.get("q")?.trim();
   const status = params.get("status");
@@ -105,40 +105,39 @@ export async function GET(request: Request) {
   }
 
   const workbook = new ExcelJS.Workbook();
+  workbook.creator = "Facturom";
   const sheet = workbook.addWorksheet("Proveedores");
-  sheet.columns = [
-    { header: "Tipo", key: "type", width: 18 },
-    { header: "Identificación", key: "identification", width: 20 },
-    { header: "Razón social / Nombre", key: "name", width: 34 },
-    { header: "Nombre comercial", key: "tradeName", width: 28 },
-    { header: "Origen", key: "origin", width: 18 },
-    { header: "Email", key: "email", width: 28 },
-    { header: "Teléfono", key: "phone", width: 20 },
-    { header: "Dirección", key: "address", width: 35 },
-    { header: "Provincia", key: "province", width: 18 },
-    { header: "Ciudad", key: "city", width: 18 },
-    { header: "Comprador", key: "buyer", width: 22 },
-    { header: "Registro", key: "createdAt", width: 16 },
-    { header: "Estado", key: "status", width: 12 },
-  ];
+
+  const importableHeaders = [...supplierColumns] as string[];
+  const allHeaders = [...importableHeaders, "comprador", "registro"];
+  sheet.columns = allHeaders.map((h) => ({
+    header: h,
+    key: h,
+    width: h === "name" || h === "address" ? 34 : h === "tradeName" || h === "email" ? 28 : 18,
+  }));
 
   for (const s of suppliers) {
     sheet.addRow({
-      type: s.identificationType,
-      identification: s.identification,
+      isActive: s.isActive ? "true" : "false",
+      identificationType: s.identificationType ?? "",
+      identification: s.identification ?? "",
       name: s.name,
-      tradeName: s.tradeName,
-      origin: s.supplierOrigin,
-      email: s.email,
-      phone: s.phone,
-      address: s.address,
-      province: s.province,
-      city: s.city,
-      buyer: s.assignedBuyerId
+      tradeName: s.tradeName ?? "",
+      email: s.email ?? "",
+      phone: s.phone ?? "",
+      address: s.address ?? "",
+      country: s.country ?? "Ecuador",
+      province: s.province ?? "",
+      city: s.city ?? "",
+      supplierType: s.supplierType ?? "",
+      supplierOrigin: s.supplierOrigin ?? "",
+      groupName: s.groupName ?? "",
+      notes: "",
+      comprador: s.assignedBuyerId
         ? (buyerMap.get(s.assignedBuyerId) ?? "—")
         : "",
-      createdAt: dateFormatter.format(s.createdAt),
-      status: s.isActive ? "Activo" : "Inactivo",
+      registro: dateFormatter.format(s.createdAt),
+      estado: s.isActive ? "Activo" : "Inactivo",
     });
   }
 
@@ -168,12 +167,30 @@ export async function GET(request: Request) {
     }
   }
 
+  const instrSheet = workbook.addWorksheet("Instrucciones");
+  instrSheet.addRows([
+    ["Este archivo es compatible con Importar proveedores de Facturom."],
+    [],
+    ["Las columnas comprador, registro y estado son informativas y se ignoran al importar."],
+    ["Puedes cargar este archivo en otra empresa/tenant autorizada."],
+    ["Proveedores con la misma identificación se omiten automáticamente (no se duplican)."],
+  ]);
+  instrSheet.getColumn(1).width = 80;
+
+  if (params.get("format") === "csv") {
+    const rows = sheet.getRows(2, suppliers.length)?.map(row => (row.values as unknown[]).slice(1)) ?? [];
+    return new Response(new Uint8Array(csvBuffer(allHeaders, rows)), { headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": 'attachment; filename="suppliers.csv"' } });
+  }
   const buffer = await workbook.xlsx.writeBuffer();
+  const today = new Date().toISOString().slice(0, 10);
   return new Response(Buffer.from(buffer), {
     headers: {
       "Content-Type":
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-      "Content-Disposition": 'attachment; filename="proveedores.xlsx"',
+      "Content-Disposition": `attachment; filename="facturom-proveedores-${today}.xlsx"`,
     },
   });
+  } catch (error) { return importErrorResponse(error); }
 }
+
+export const GET = withSupportAudit(GETHandler);

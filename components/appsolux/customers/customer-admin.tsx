@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { ImportOptions } from "@/components/appsolux/people/import-options";
+import type { ImportMode } from "@/lib/core/import-export-contracts";
 import { useCallback, useRef, useState } from "react";
 import {
   Download,
@@ -48,6 +50,7 @@ type ImportPreviewRow = {
   issues: ImportRowIssue[];
   selectedForImport: boolean;
   autofilledFields: string[];
+  providedFields?: string[];
 };
 type ImportPreview = {
   rows: ImportPreviewRow[];
@@ -78,6 +81,7 @@ const STATUS_CONFIG: Record<
   string,
   { label: string; bg: string; text: string; icon: typeof Check }
 > = {
+  UPDATE_EXISTING: { label: "Actualizar existente", bg: "bg-blue-50", text: "text-blue-700", icon: Check },
   READY: {
     label: "Listo",
     bg: "bg-emerald-50",
@@ -137,6 +141,8 @@ export function CustomerAdmin({
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const [importMode, setImportMode] = useState<ImportMode>("create_skip_existing");
+  const [overwriteBlanks, setOverwriteBlanks] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   const [message, setMessage] = useState("");
@@ -180,6 +186,7 @@ export function CustomerAdmin({
     setAccepted(false);
     const form = new FormData();
     form.set("file", file);
+    form.set("importMode", importMode);
     const response = await fetch("/api/basic/customers/import/preview", {
       method: "POST",
       body: form,
@@ -196,14 +203,14 @@ export function CustomerAdmin({
       const response = await fetch("/api/basic/customers/import/validate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ rows }),
+        body: JSON.stringify({ rows, importMode }),
       });
       const data = await response.json();
       if (response.ok) setPreview(data as ImportPreview);
     } finally {
       setRevalidating(false);
     }
-  }, []);
+  }, [importMode]);
 
   function scheduleRevalidate(rows: ImportPreviewRow[]) {
     if (revalidateTimer.current) clearTimeout(revalidateTimer.current);
@@ -213,7 +220,7 @@ export function CustomerAdmin({
   function updateRowField(index: number, field: string, value: string) {
     if (!preview) return;
     const newRows = preview.rows.map((r, i) =>
-      i === index ? { ...r, data: { ...r.data, [field]: value } } : r,
+      i === index ? { ...r, providedFields: [...new Set([...(r.providedFields ?? Object.keys(r.data)), field])], data: { ...r.data, [field]: value } } : r,
     );
     setPreview({ ...preview, rows: newRows });
     setAccepted(false);
@@ -279,7 +286,7 @@ export function CustomerAdmin({
   }
 
   const selectedReady =
-    preview?.rows.filter((r) => r.selectedForImport && r.status === "READY")
+    preview?.rows.filter((r) => r.selectedForImport && ["READY", "UPDATE_EXISTING"].includes(r.status))
       .length ?? 0;
   const hasSelectedNeedsReview =
     preview?.rows.some(
@@ -300,7 +307,7 @@ export function CustomerAdmin({
       const response = await fetch("/api/basic/customers/import/confirm", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ rows: preview.rows }),
+        body: JSON.stringify({ rows: preview.rows, importMode, overwriteBlanks }),
       });
       const data = await response.json();
       if (!response.ok) {
@@ -332,7 +339,8 @@ export function CustomerAdmin({
             Directorio comercial y tributario
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <ImportOptions mode={importMode} setMode={mode => { setImportMode(mode); setPreview(null); }} overwrite={overwriteBlanks} setOverwrite={setOverwriteBlanks} />
+      <div className="flex flex-wrap gap-2">
           <Button
             asChild
             className="bg-[#1E52F1] text-white hover:bg-[#1745CE]"
@@ -347,7 +355,7 @@ export function CustomerAdmin({
             Importar
           </Button>
           <Button asChild variant="outline">
-            <a href="/api/basic/customers/import/template">
+            <a download href="/api/basic/customers/import/template">
               <Download />
               Formato
             </a>
@@ -380,6 +388,7 @@ export function CustomerAdmin({
         </Button>
       </div>
 
+      <Button asChild variant="outline"><a download href={`/api/basic/customers/export?format=csv&${exportQuery}`}>CSV importable</a></Button>
       <section className="grid gap-2 rounded-xl border border-[#E4E9F0] bg-white p-3 md:grid-cols-4 xl:grid-cols-7">
         <label className="relative md:col-span-2">
           <Search className="absolute left-3 top-2.5 size-4 text-[#667085]" />

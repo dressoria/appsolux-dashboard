@@ -409,7 +409,7 @@ export function DashboardFrame({
                     <Link href={routes.billing} className={shellStyles.planLink}>Planes</Link>
                   </div>
                   <span className={shellStyles.avatar} title={userName}>
-                    {clerkActive ? <UserButton appearance={{ elements: { avatarBox: "h-8 w-8" } }} /> : <LogoutButton />}
+                    {clerkActive ? <UserButton appearance={{ elements: { avatarBox: "h-8 w-8" } }} /> : <LogoutButton clerkActive={false} />}
                   </span>
                 </div>
               </div>
