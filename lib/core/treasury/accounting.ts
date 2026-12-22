@@ -325,7 +325,7 @@ export async function postWithholdingReceivedJournal(tx: Tx, actor: Actor, docum
     }
     const accountId = assetAccountId
       ? await validAccount(tx, actor.tenantId, assetAccountId, "ASSET")
-      : await mapped(tx, actor.tenantId, "ASSUMED_WITHHOLDING_EXPENSE" as AccountingAccountMappingKey, "ASSET");
+      : await mapped(tx, actor.tenantId, "ASSUMED_WITHHOLDING_EXPENSE" as AccountingAccountMappingKey, "COST_EXPENSE");
     lines.push({ accountId, debit: amount, credit: dec(0) });
   }
 

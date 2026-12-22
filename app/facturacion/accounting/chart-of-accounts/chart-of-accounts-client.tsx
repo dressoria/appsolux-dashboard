@@ -71,8 +71,30 @@ export function ChartOfAccountsClient({ initialAccounts, hasPlan, planName, canW
   const [filterType, setFilterType] = useState<string>("ALL");
   const [initializing, setInitializing] = useState(false);
   const [initResult, setInitResult] = useState<{ created: number; mappingsConfigured: number } | null>(null);
+  const [preview, setPreview] = useState<{
+    f101Found: number;
+    f101Missing: number;
+    customCount: number;
+    totalActive: number;
+  } | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
+
+  async function handlePreview() {
+    setPreviewLoading(true);
+    try {
+      const res = await fetch("/api/accounting/initialize");
+      if (res.ok) {
+        const data = await res.json();
+        setPreview(data);
+      }
+    } finally {
+      setPreviewLoading(false);
+    }
+  }
 
   async function handleInitialize() {
+    if (preview && preview.f101Missing === 0) return;
+    if (!window.confirm(`Se crearán ${preview?.f101Missing ?? "?"} cuentas F101 faltantes. ¿Continuar?`)) return;
     setInitializing(true);
     try {
       const res = await fetch("/api/accounting/initialize", { method: "POST" });
@@ -250,9 +272,22 @@ export function ChartOfAccountsClient({ initialAccounts, hasPlan, planName, canW
           Exportar Excel
         </Button>
         <Button variant="outline" size="sm" asChild><a download href="/api/accounting/reports/export?report=chart&format=csv">Exportar CSV importable</a></Button>
-        <Button variant="outline" size="sm" onClick={handleInitialize} disabled={initializing}>
-          {initializing ? "..." : "Restaurar faltantes"}
+        <Button variant="outline" size="sm" onClick={handlePreview} disabled={previewLoading || initializing}>
+          {previewLoading ? "Analizando..." : "Verificar catálogo F101"}
         </Button>
+        {preview && (
+          <div className="flex items-center gap-3 text-xs">
+            <span>Catálogo F101: <strong>{preview.f101Found}</strong> de 924</span>
+            <span>Faltantes: <strong className={preview.f101Missing > 0 ? "text-amber-600" : "text-green-600"}>{preview.f101Missing}</strong></span>
+            <span>Personalizadas: <strong>{preview.customCount}</strong></span>
+            <span>Total: <strong>{preview.totalActive}</strong></span>
+            {preview.f101Missing > 0 && (
+              <Button variant="default" size="sm" onClick={handleInitialize} disabled={initializing}>
+                {initializing ? "..." : `Restaurar ${preview.f101Missing} faltantes`}
+              </Button>
+            )}
+          </div>
+        )}
         {initResult && (
           <span className="text-sm text-green-600 self-center">
             +{initResult.created} cuentas

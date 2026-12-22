@@ -37,7 +37,15 @@ function buildParentCode(code: string): string | null {
 export async function previewInitialization(
   tenantId: string,
   seedAccounts: SeedAccount[],
-): Promise<{ items: PreviewItem[]; newCount: number; existingCount: number }> {
+): Promise<{
+  items: PreviewItem[];
+  newCount: number;
+  existingCount: number;
+  f101Found: number;
+  f101Missing: number;
+  customCount: number;
+  totalActive: number;
+}> {
   const prisma = getPrismaClient();
 
   const existingPlan = await prisma.accountingPlan.findFirst({
@@ -45,29 +53,45 @@ export async function previewInitialization(
   });
 
   const existingCodes = new Set<string>();
+  let totalActive = 0;
   if (existingPlan) {
     const accounts = await prisma.accountingAccount.findMany({
       where: { tenantId, planId: existingPlan.id },
       select: { code: true },
     });
     for (const a of accounts) existingCodes.add(a.code);
+    totalActive = accounts.length;
   }
 
-  let newCount = 0;
-  let existingCount = 0;
+  const seedCodes = new Set(seedAccounts.map((s) => s.code));
+  let f101Found = 0;
+  let f101Missing = 0;
   const items: PreviewItem[] = [];
 
   for (const seed of seedAccounts) {
     if (existingCodes.has(seed.code)) {
-      existingCount++;
+      f101Found++;
       items.push({ code: seed.code, name: seed.name, action: "exists" });
     } else {
-      newCount++;
+      f101Missing++;
       items.push({ code: seed.code, name: seed.name, action: "create" });
     }
   }
 
-  return { items, newCount, existingCount };
+  let customCount = 0;
+  for (const code of existingCodes) {
+    if (!seedCodes.has(code)) customCount++;
+  }
+
+  return {
+    items,
+    newCount: f101Missing,
+    existingCount: f101Found,
+    f101Found,
+    f101Missing,
+    customCount,
+    totalActive: totalActive + f101Missing,
+  };
 }
 
 export async function initializeEcuadorCatalog(
