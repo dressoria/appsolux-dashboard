@@ -47,6 +47,11 @@ export async function PATCH(
   const { centerId } = await params;
 
   const body = await req.json();
-  const center = await updateCostCenter(tenant.id, centerId, body);
-  return NextResponse.json(center);
+  try {
+    const center = await updateCostCenter(tenant.id, centerId, body);
+    return NextResponse.json(center);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Error al actualizar.";
+    return NextResponse.json({ error: message }, { status: 400 });
+  }
 }

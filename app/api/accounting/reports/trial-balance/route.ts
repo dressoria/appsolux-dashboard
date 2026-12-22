@@ -4,7 +4,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { getCurrentTenant } from "@/lib/tenant/current-tenant";
 import { gateModuleApiAccess } from "@/lib/core/capabilities";
-import { getTrialBalance } from "@/lib/core/accounting-reports";
+import { getTrialBalanceReport } from "@/lib/core/accounting-reports";
 import { getActivePlan } from "@/lib/core/accounting-plan";
 
 export async function GET(req: NextRequest) {
@@ -25,28 +25,26 @@ export async function GET(req: NextRequest) {
   const dateTo = sp.get("dateTo");
   try {
     if (dateTo) parseAccountingReportDate(dateTo, true);
-
     if (dateFrom) parseAccountingReportDate(dateFrom);
     if (dateFrom && dateTo && dateFrom > dateTo) {
       throw new Error("La fecha inicial no puede superar la fecha final.");
     }
-
   } catch (error) {
-    return NextResponse.json({
-      error: error instanceof Error ? error.message : "Fechas inválidas.",
-    }, { status: 400 });
+    return NextResponse.json({ error: error instanceof Error ? error.message : "Fechas inválidas." }, { status: 400 });
   }
-
 
   if (!dateFrom || !dateTo) {
     return NextResponse.json({ error: "Parámetros requeridos: dateFrom, dateTo." }, { status: 400 });
   }
 
-  const rows = await getTrialBalance(tenant.id, {
+  const result = await getTrialBalanceReport(tenant.id, {
     planId: plan.id,
     dateFrom: parseAccountingReportDate(dateFrom),
     dateTo: parseAccountingReportDate(dateTo, true),
+    projectId: sp.get("projectId") || undefined,
+    costCenterId: sp.get("costCenterId") || undefined,
+    includeZeros: sp.get("includeZeros") === "true",
   });
 
-  return NextResponse.json(rows);
+  return NextResponse.json(result);
 }

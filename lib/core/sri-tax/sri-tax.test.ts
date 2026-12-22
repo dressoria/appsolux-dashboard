@@ -13,6 +13,7 @@ import { parseTaxPeriod, TaxInputError } from "./tax-period";
 import { money, sum } from "./money";
 import { buildAtsPeriodData } from "./ats-data";
 import { buildAtsSummary } from "./ats-summary";
+import { buildTalonResumen } from "./ats-talon-data";
 import { buildAtsXml, escapeXml, validateAtsXsd } from "./ats-xml";
 import { buildSriTaxSummary } from "./sri-tax-summary";
 import { buildIva104Report, parseIvaManualInputs } from "./iva-104-report";
@@ -28,7 +29,7 @@ import {
   ivaReportXlsx,
   taxReportPdf,
   ivaReportLines,
-  atsSummaryLines,
+  talonSummaryLines,
 } from "./exports";
 import type { TaxSnapshot, TaxDocument, TaxInbox } from "./types";
 
@@ -73,6 +74,14 @@ function doc(overrides: Partial<TaxDocument> = {}): TaxDocument {
     deductibility: "UNREVIEWED",
     fiscalClassification: null,
     relatedDocument: null,
+    categoryName: null,
+    sustentoTributario: null,
+    sriPaymentCode: null,
+    subtotal0: "100.00",
+    subtotalGravado: "0.00",
+    subtotalNoTax: "0.00",
+    subtotalExempt: "0.00",
+    ice: "0.00",
     withholding: [],
     href: "/doc-a",
     ...overrides,
@@ -88,6 +97,7 @@ function snapshot(
     profile: {
       ruc: "1790012345001",
       legalName: "FACTUROM TEST SA",
+      address: null,
       regime: null,
     },
     documents,
@@ -651,6 +661,7 @@ test("withholding lines validate purchase source, catalog and retained amount", 
             base: "100.00",
             rate: "30",
             amount: "1.00",
+            description: null,
             purchaseNumber: null,
             catalogValid: false,
           },
@@ -831,7 +842,7 @@ test("PDF and XLSX export actual report values and manual data", async () => {
       .some((row) => JSON.stringify(row).includes("1.25")),
   );
   assert.ok(
-    atsSummaryLines(buildAtsPeriodData(snapshot())).some((line) =>
+    talonSummaryLines(buildTalonResumen(buildAtsPeriodData(snapshot()))).some((line) =>
       line.includes("XSD_VALIDATION_PENDING"),
     ),
   );

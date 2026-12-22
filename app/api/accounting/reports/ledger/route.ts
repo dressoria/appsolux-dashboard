@@ -4,8 +4,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { getCurrentTenant } from "@/lib/tenant/current-tenant";
 import { gateModuleApiAccess } from "@/lib/core/capabilities";
-import { getGeneralLedger } from "@/lib/core/accounting-reports";
-import { getAccountById } from "@/lib/core/accounting-accounts";
+import { getGeneralLedgerSummary } from "@/lib/core/accounting-reports";
 import { getActivePlan } from "@/lib/core/accounting-plan";
 
 export async function GET(req: NextRequest) {
@@ -18,43 +17,35 @@ export async function GET(req: NextRequest) {
   const gate = await gateModuleApiAccess(tenant.id, "accounting");
   if (gate) return NextResponse.json(gate.body, { status: gate.status });
 
+  const plan = await getActivePlan(tenant.id);
+  if (!plan) return NextResponse.json({ error: "No hay plan de cuentas activo." }, { status: 404 });
+
   const sp = req.nextUrl.searchParams;
-  const accountId = sp.get("accountId");
   const dateFrom = sp.get("dateFrom");
   const dateTo = sp.get("dateTo");
   try {
     if (dateTo) parseAccountingReportDate(dateTo, true);
-
     if (dateFrom) parseAccountingReportDate(dateFrom);
     if (dateFrom && dateTo && dateFrom > dateTo) {
       throw new Error("La fecha inicial no puede superar la fecha final.");
     }
-
   } catch (error) {
-    return NextResponse.json({
-      error: error instanceof Error ? error.message : "Fechas inválidas.",
-    }, { status: 400 });
+    return NextResponse.json({ error: error instanceof Error ? error.message : "Fechas inválidas." }, { status: 400 });
   }
 
-
-  if (!accountId || !dateFrom || !dateTo) {
-    return NextResponse.json({ error: "Parámetros requeridos: accountId, dateFrom, dateTo." }, { status: 400 });
+  if (!dateFrom || !dateTo) {
+    return NextResponse.json({ error: "Parámetros requeridos: dateFrom, dateTo." }, { status: 400 });
   }
 
-  const plan = await getActivePlan(tenant.id);
-  const account = await getAccountById(tenant.id, accountId);
-
-  if (!plan || !account || account.planId !== plan.id) {
-    return NextResponse.json({
-      error: "Cuenta contable no encontrada.",
-    }, { status: 404 });
-  }
-
-  const rows = await getGeneralLedger(tenant.id, {
-    accountId,
+  const result = await getGeneralLedgerSummary(tenant.id, {
+    planId: plan.id,
     dateFrom: parseAccountingReportDate(dateFrom),
     dateTo: parseAccountingReportDate(dateTo, true),
+    sourceType: sp.get("sourceType") || undefined,
+    projectId: sp.get("projectId") || undefined,
+    costCenterId: sp.get("costCenterId") || undefined,
+    accountId: sp.get("accountId") || undefined,
   });
 
-  return NextResponse.json(rows);
+  return NextResponse.json(result);
 }

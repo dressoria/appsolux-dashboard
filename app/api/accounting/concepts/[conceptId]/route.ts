@@ -28,6 +28,11 @@ export async function PATCH(
   const { conceptId } = await params;
 
   const body = await req.json();
-  const concept = await updateCostExpenseConcept(tenant.id, conceptId, body);
-  return NextResponse.json(concept);
+  try {
+    const concept = await updateCostExpenseConcept(tenant.id, conceptId, body);
+    return NextResponse.json(concept);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Error al actualizar concepto.";
+    return NextResponse.json({ error: message }, { status: 400 });
+  }
 }

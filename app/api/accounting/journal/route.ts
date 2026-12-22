@@ -85,11 +85,13 @@ export async function POST(req: NextRequest) {
         date: entryDate,
         description: description.trim(),
         sourceType: "MANUAL",
-        lines: lines.map(line => ({
-          accountId: line.accountId,
+        lines: lines.map((line: Record<string, unknown>) => ({
+          accountId: line.accountId as string,
           description: typeof line.description === "string" ? line.description.slice(0, 500) : "",
-          debit: line.debit,
-          credit: line.credit,
+          debit: line.debit as string,
+          credit: line.credit as string,
+          costCenterId: typeof line.costCenterId === "string" && line.costCenterId ? line.costCenterId : undefined,
+          projectId: typeof line.projectId === "string" && line.projectId ? line.projectId : undefined,
         })),
       },
       user.id,

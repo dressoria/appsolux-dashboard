@@ -2,9 +2,13 @@
 
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { useState, useRef } from "react";
-import { useRouter } from "next/navigation";
 import { Input } from "@/components/ui/input";
+import { useState, useRef, useCallback } from "react";
+import {
+  Search, Plus, Download, Printer, Pencil, Copy,
+  X, ChevronLeft, ChevronRight, FileText, Eye,
+  MoreHorizontal, History,
+} from "lucide-react";
 
 type JournalLine = {
   id: string;
@@ -12,26 +16,27 @@ type JournalLine = {
   credit: string;
   description: string | null;
   account: { id: string; code: string; name: string };
+  costCenter?: { id: string; code: string; name: string; type: string } | null;
+  project?: { id: string; code: string; name: string; type: string } | null;
 };
 
 type JournalEntry = {
   id: string;
   number: string;
   updatedAt: string;
+  createdAt: string;
   date: string;
   description: string;
   status: string;
   sourceType: string;
+  sourceId: string | null;
   totalDebit: string;
   totalCredit: string;
   lines: JournalLine[];
 };
 
-type AccountOption = {
-  id: string;
-  code: string;
-  name: string;
-};
+type AccountOption = { id: string; code: string; name: string };
+type CostCenterOption = { id: string; code: string; name: string; type: string };
 
 type DraftLine = {
   id?: string;
@@ -39,18 +44,39 @@ type DraftLine = {
   description: string;
   debit: string;
   credit: string;
+  costCenterId: string;
+  projectId: string;
+};
+
+type AuditEntry = {
+  id: string;
+  action: string;
+  createdAt: string;
+  metadata: Record<string, string> | null;
+  user: { id: string; name: string | null; email: string | null } | null;
+};
+
+type TraceItem = {
+  module: string;
+  reference: string;
+  origin: string;
+  relation: string;
+  pdfUrl: string | null;
 };
 
 const emptyLine = (): DraftLine => ({
-  accountId: "", description: "", debit: "", credit: "",
+  accountId: "", description: "", debit: "", credit: "", costCenterId: "", projectId: "",
 });
 
 type Props = {
   accounts: AccountOption[];
+  costCenters: CostCenterOption[];
   canWrite: boolean;
   initialEntries: JournalEntry[];
+  initialTotal: number;
   totalPages: number;
   currentPage: number;
+  pageSize: number;
 };
 
 const STATUS_LABELS: Record<string, { label: string; className: string }> = {
@@ -59,64 +85,248 @@ const STATUS_LABELS: Record<string, { label: string; className: string }> = {
   REVERSED: { label: "Reversado", className: "bg-red-100 text-red-800" },
 };
 
+const SOURCE_LABELS: Record<string, string> = {
+  MANUAL: "Contabilidad",
+  OPENING: "Apertura",
+  SALE: "Ventas",
+  PURCHASE: "Compras",
+  TREASURY: "Tesorería",
+  CLOSING: "Cierre",
+  REVERSAL: "Reversión",
+};
+
+const AUDIT_ACTION_LABELS: Record<string, string> = {
+  "accounting.journal_draft_updated": "Borrador actualizado",
+  "accounting.journal_reversed": "Asiento reversado",
+  "accounting.journal_posted": "Asiento contabilizado",
+};
+
+function formatDate(iso: string) {
+  return new Date(iso).toLocaleDateString("es-EC", {
+    day: "2-digit", month: "2-digit", year: "numeric",
+  });
+}
+
+function formatDateTime(iso: string) {
+  return new Date(iso).toLocaleString("es-EC", {
+    day: "2-digit", month: "2-digit", year: "numeric",
+    hour: "2-digit", minute: "2-digit",
+  });
+}
+
+function formatAmount(val: string) {
+  return Number(val).toLocaleString("es-EC", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function sequentialFromNumber(num: string) {
+  const parts = num.split("-");
+  const seq = parts[parts.length - 1];
+  return seq ? parseInt(seq, 10).toString() : num;
+}
+
+function wasModified(entry: JournalEntry) {
+  return entry.updatedAt !== entry.createdAt;
+}
+
 export function JournalClient({
-  initialEntries, totalPages, currentPage, accounts, canWrite,
+  initialEntries, initialTotal, totalPages: initTotalPages,
+  currentPage: initPage, pageSize: initPageSize,
+  accounts, costCenters, canWrite,
 }: Props) {
-  const router = useRouter();
+  const [entries, setEntries] = useState(initialEntries);
+  const [total, setTotal] = useState(initialTotal);
+  const [page, setPage] = useState(initPage);
+  const [pageSz, setPageSz] = useState(initPageSize);
+  const [totalPg, setTotalPg] = useState(initTotalPages);
+
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  const [sourceFilter, setSourceFilter] = useState("");
+  const [searchText, setSearchText] = useState("");
+
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<JournalEntry | null>(null);
-  const [reversing, setReversing] = useState<JournalEntry | null>(null);
-  const [reverseReason, setReverseReason] = useState("");
-  const [reverseDate, setReverseDate] = useState("");
-  const [date, setDate] = useState(() =>
-    new Intl.DateTimeFormat("en-CA", {
-      timeZone: "America/Guayaquil",
-      year: "numeric", month: "2-digit", day: "2-digit",
-    }).format(new Date())
-  );
+  const [traceEntry, setTraceEntry] = useState<JournalEntry | null>(null);
+  const [traceItems, setTraceItems] = useState<TraceItem[]>([]);
+  const [traceLoading, setTraceLoading] = useState(false);
+  const [historyEntry, setHistoryEntry] = useState<JournalEntry | null>(null);
+  const [historyLogs, setHistoryLogs] = useState<AuditEntry[]>([]);
+  const [actionMenuId, setActionMenuId] = useState<string | null>(null);
+
+  const [date, setDate] = useState(() => todayStr());
   const [description, setDescription] = useState("");
-  const [lines, setLines] = useState<DraftLine[]>([
-    emptyLine(), emptyLine(),
-  ]);
+  const [lines, setLines] = useState<DraftLine[]>([emptyLine(), emptyLine()]);
+
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const lock = useRef(false);
 
-  const cents = (value: string) =>
-    Math.round((Number(value) || 0) * 100);
+  const [accountSearch, setAccountSearch] = useState<Record<number, string>>({});
 
-  const debit = lines.reduce((sum, line) => sum + cents(line.debit), 0);
-  const credit = lines.reduce((sum, line) => sum + cents(line.credit), 0);
+  const projects = costCenters.filter(c => c.type === "PROJECT");
+  const centers = costCenters.filter(c => c.type === "COST_CENTER");
+
+  function todayStr() {
+    return new Intl.DateTimeFormat("en-CA", {
+      timeZone: "America/Guayaquil",
+      year: "numeric", month: "2-digit", day: "2-digit",
+    }).format(new Date());
+  }
+
+  const cents = (value: string) => Math.round((Number(value) || 0) * 100);
+  const debitTotal = lines.reduce((sum, l) => sum + cents(l.debit), 0);
+  const creditTotal = lines.reduce((sum, l) => sum + cents(l.credit), 0);
 
   const valid = description.trim().length > 0 &&
     date.length > 0 &&
-    debit > 0 && debit === credit &&
-    lines.every(line =>
-      line.accountId &&
-      /^\d{0,10}(\.\d{1,2})?$/.test(line.debit) &&
-      /^\d{0,10}(\.\d{1,2})?$/.test(line.credit) &&
-      ((cents(line.debit) > 0 && cents(line.credit) === 0) ||
-       (cents(line.credit) > 0 && cents(line.debit) === 0))
+    debitTotal > 0 && debitTotal === creditTotal &&
+    lines.every(l =>
+      l.accountId &&
+      /^\d{0,10}(\.\d{1,2})?$/.test(l.debit) &&
+      /^\d{0,10}(\.\d{1,2})?$/.test(l.credit) &&
+      ((cents(l.debit) > 0 && cents(l.credit) === 0) ||
+       (cents(l.credit) > 0 && cents(l.debit) === 0))
     );
 
   function updateLine(index: number, field: keyof DraftLine, value: string) {
-    setLines(previous => previous.map((line, i) =>
-      i === index ? { ...line, [field]: value } : line
-    ));
+    setLines(prev => prev.map((l, i) => i === index ? { ...l, [field]: value } : l));
   }
 
-  async function request(url: string, body: unknown, method = "POST") {
-    const res = await fetch(url, {
+  async function fetchApi(url: string, body?: unknown, method = "POST") {
+    const opts: RequestInit = {
       method,
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      throw new Error(data.message || data.error || "No se pudo completar la operación.");
+    };
+    if (body !== undefined) opts.body = JSON.stringify(body);
+    const res = await fetch(url, opts);
+    if (method === "GET" && res.headers.get("content-type")?.includes("spreadsheet")) {
+      return res;
     }
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.message || data.error || "Error en la operación.");
     return data;
+  }
+
+  const fetchEntries = useCallback(async (pg: number, ps: number) => {
+    const params = new URLSearchParams();
+    params.set("page", String(pg));
+    params.set("pageSize", String(ps));
+    if (dateFrom) params.set("dateFrom", dateFrom);
+    if (dateTo) params.set("dateTo", dateTo);
+    if (sourceFilter) params.set("sourceType", sourceFilter);
+    if (searchText.trim()) params.set("search", searchText.trim());
+
+    const data = await fetchApi(`/api/accounting/journal?${params}`, undefined, "GET");
+    setEntries(data.entries);
+    setTotal(data.total);
+    setPage(data.page);
+    setPageSz(data.pageSize);
+    setTotalPg(data.totalPages);
+  }, [dateFrom, dateTo, sourceFilter, searchText]);
+
+  async function handleSearch() {
+    setBusy(true);
+    setError("");
+    try {
+      await fetchEntries(1, pageSz);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Error al buscar.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function goPage(pg: number) {
+    setBusy(true);
+    try {
+      await fetchEntries(pg, pageSz);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Error al paginar.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function changePageSize(newSize: number) {
+    setPageSz(newSize);
+    setBusy(true);
+    try {
+      await fetchEntries(1, newSize);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Error al cambiar tamaño.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function downloadExcel() {
+    try {
+      const params = new URLSearchParams();
+      if (dateFrom) params.set("dateFrom", dateFrom);
+      if (dateTo) params.set("dateTo", dateTo);
+      if (sourceFilter) params.set("sourceType", sourceFilter);
+      if (searchText.trim()) params.set("search", searchText.trim());
+
+      const res = await fetch(`/api/accounting/journal/export?${params}`);
+      if (!res.ok) {
+        const data = await res.json();
+        throw new Error(data.error || "Error al generar el archivo.");
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `libro-diario-${todayStr()}.xlsx`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Error al descargar.");
+    }
+  }
+
+  async function printPdf(entryId: string) {
+    try {
+      const res = await fetch(`/api/accounting/journal/${entryId}/pdf`);
+      if (!res.ok) {
+        const data = await res.json();
+        throw new Error(data.error || "Error al generar PDF.");
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      window.open(url, "_blank");
+      setTimeout(() => URL.revokeObjectURL(url), 30000);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Error al imprimir.");
+    }
+    setActionMenuId(null);
+  }
+
+  async function showTrace(entry: JournalEntry) {
+    setTraceEntry(entry);
+    setTraceItems([]);
+    setTraceLoading(true);
+    setActionMenuId(null);
+    try {
+      const items = await fetchApi(`/api/accounting/journal/${entry.id}/trace`, undefined, "GET");
+      setTraceItems(items as TraceItem[]);
+    } catch {
+      setTraceItems([]);
+    } finally {
+      setTraceLoading(false);
+    }
+  }
+
+  async function showHistory(entry: JournalEntry) {
+    setHistoryEntry(entry);
+    setHistoryLogs([]);
+    setActionMenuId(null);
+    try {
+      const logs = await fetchApi(`/api/accounting/journal/${entry.id}/history`, undefined, "GET");
+      setHistoryLogs(logs as AuditEntry[]);
+    } catch {
+      setHistoryLogs([]);
+    }
   }
 
   async function save() {
@@ -126,28 +336,32 @@ export function JournalClient({
     setError("");
     setSuccess("");
     try {
-      await request(
-        editing
-          ? `/api/accounting/journal/${editing.id}`
-          : "/api/accounting/journal",
-        {
+      const payload = {
         expectedUpdatedAt: editing?.updatedAt,
         date,
         description: description.trim(),
-        lines: lines.map(line => ({
-          ...line,
-          debit: (cents(line.debit) / 100).toFixed(2),
-          credit: (cents(line.credit) / 100).toFixed(2),
+        lines: lines.map(l => ({
+          ...(l.id ? { id: l.id } : {}),
+          accountId: l.accountId,
+          description: l.description,
+          debit: (cents(l.debit) / 100).toFixed(2),
+          credit: (cents(l.credit) / 100).toFixed(2),
+          costCenterId: l.costCenterId || undefined,
+          projectId: l.projectId || undefined,
         })),
-      }, editing ? "PATCH" : "POST");
+      };
+
+      if (editing) {
+        await fetchApi(`/api/accounting/journal/${editing.id}`, payload, "PATCH");
+      } else {
+        await fetchApi("/api/accounting/journal", payload);
+      }
       setShowForm(false);
       setEditing(null);
       setDescription("");
       setLines([emptyLine(), emptyLine()]);
-      setSuccess(editing
-        ? "Borrador actualizado correctamente."
-        : "Asiento guardado como borrador.");
-      router.refresh();
+      setSuccess(editing ? "Borrador actualizado." : "Asiento guardado como borrador.");
+      await fetchEntries(page, pageSz);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Error al guardar.");
     } finally {
@@ -156,56 +370,41 @@ export function JournalClient({
     }
   }
 
-
-  function today() {
-    return new Intl.DateTimeFormat("en-CA", {
-      timeZone: "America/Guayaquil",
-      year: "numeric", month: "2-digit", day: "2-digit",
-    }).format(new Date());
-  }
-
   function editEntry(entry: JournalEntry) {
     setEditing(entry);
-    setReversing(null);
     setDate(entry.date.slice(0, 10));
     setDescription(entry.description);
-    setLines(entry.lines.map(line => ({
-      id: line.id,
-      accountId: line.account.id,
-      description: line.description ?? "",
-      debit: Number(line.debit).toFixed(2),
-      credit: Number(line.credit).toFixed(2),
+    setLines(entry.lines.map(l => ({
+      id: l.id,
+      accountId: l.account.id,
+      description: l.description ?? "",
+      debit: Number(l.debit).toFixed(2),
+      credit: Number(l.credit).toFixed(2),
+      costCenterId: l.costCenter?.id ?? "",
+      projectId: l.project?.id ?? "",
     })));
     setError("");
     setSuccess("");
     setShowForm(true);
+    setActionMenuId(null);
   }
 
-  async function confirmReversal() {
-    if (!reversing || !reverseReason.trim() ||
-        !reverseDate || !canWrite || lock.current) return;
-
-    lock.current = true;
-    setBusy(true);
+  function duplicateEntry(entry: JournalEntry) {
+    setEditing(null);
+    setDate(todayStr());
+    setDescription(entry.description);
+    setLines(entry.lines.map(l => ({
+      accountId: l.account.id,
+      description: l.description ?? "",
+      debit: Number(l.debit).toFixed(2),
+      credit: Number(l.credit).toFixed(2),
+      costCenterId: l.costCenter?.id ?? "",
+      projectId: l.project?.id ?? "",
+    })));
     setError("");
     setSuccess("");
-
-    try {
-      await request(
-        `/api/accounting/journal/${reversing.id}/reverse`,
-        { date: reverseDate, reason: reverseReason.trim() },
-      );
-
-      setReversing(null);
-      setReverseReason("");
-      setSuccess("Asiento reversado correctamente.");
-      router.refresh();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Error al reversar.");
-    } finally {
-      setBusy(false);
-      lock.current = false;
-    }
+    setShowForm(true);
+    setActionMenuId(null);
   }
 
   async function postEntry(id: string) {
@@ -216,9 +415,9 @@ export function JournalClient({
     setError("");
     setSuccess("");
     try {
-      await request(`/api/accounting/journal/${id}/post`, {});
+      await fetchApi(`/api/accounting/journal/${id}/post`, {});
       setSuccess("Asiento contabilizado correctamente.");
-      router.refresh();
+      await fetchEntries(page, pageSz);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Error al contabilizar.");
     } finally {
@@ -226,20 +425,66 @@ export function JournalClient({
       lock.current = false;
     }
   }
+
+  function getFilteredAccounts(index: number) {
+    const q = (accountSearch[index] ?? "").toLowerCase();
+    if (!q) return accounts;
+    return accounts.filter(a =>
+      a.code.toLowerCase().includes(q) || a.name.toLowerCase().includes(q)
+    );
+  }
+
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <p className="text-sm text-muted-foreground">
-          Página {currentPage} de {totalPages}
-        </p>
+      <div className="flex flex-wrap items-end gap-3">
+        <label className="space-y-1 text-sm">
+          <span className="text-muted-foreground">Desde</span>
+          <Input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="w-40" />
+        </label>
+        <label className="space-y-1 text-sm">
+          <span className="text-muted-foreground">Hasta</span>
+          <Input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="w-40" />
+        </label>
+        <label className="space-y-1 text-sm">
+          <span className="text-muted-foreground">Tipo / origen</span>
+          <select
+            className="rounded-md border bg-background px-3 py-2 text-sm h-10"
+            value={sourceFilter}
+            onChange={(e) => setSourceFilter(e.target.value)}
+          >
+            <option value="">Todos</option>
+            <option value="MANUAL">Contabilidad</option>
+            <option value="OPENING">Apertura</option>
+            <option value="SALE">Ventas</option>
+            <option value="PURCHASE">Compras</option>
+            <option value="TREASURY">Tesorería</option>
+            <option value="CLOSING">Cierre</option>
+            <option value="REVERSAL">Reversión</option>
+          </select>
+        </label>
+        <Button variant="outline" disabled={busy} onClick={handleSearch}>
+          <Search className="mr-1 h-4 w-4" /> Buscar
+        </Button>
+        <Button variant="outline" disabled={busy} onClick={downloadExcel}>
+          <Download className="mr-1 h-4 w-4" /> Descargar Excel
+        </Button>
+        <div className="relative flex-1 min-w-[180px]">
+          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            placeholder="Buscar número o descripción..."
+            className="pl-9"
+            value={searchText}
+            onChange={(e) => setSearchText(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter") handleSearch(); }}
+          />
+        </div>
         {canWrite && (
           <Button
             className="bg-[#FF0099] text-white hover:bg-[#D90082]"
             disabled={busy}
             onClick={() => {
               setEditing(null);
-              setReversing(null);
-              setDate(today());
+              setDate(todayStr());
               setDescription("");
               setLines([emptyLine(), emptyLine()]);
               setShowForm(true);
@@ -247,7 +492,7 @@ export function JournalClient({
               setSuccess("");
             }}
           >
-            Nuevo asiento
+            <Plus className="mr-1 h-4 w-4" /> Nuevo asiento
           </Button>
         )}
       </div>
@@ -267,78 +512,129 @@ export function JournalClient({
         <Card>
           <CardContent className="space-y-4 p-5">
             <h2 className="text-lg font-semibold">
-              {editing
-                ? `Editar borrador ${editing.number}`
-                : "Nuevo asiento contable"}
+              {editing ? `Editar borrador ${editing.number}` : "Nuevo asiento contable"}
             </h2>
-            {accounts.length === 0 && (
-              <p className="text-sm text-amber-700">
-                Configura primero un plan de cuentas activo con cuentas de movimiento.
-              </p>
-            )}
             <fieldset disabled={busy} className="space-y-4">
-              <div className="grid gap-3 md:grid-cols-2">
+              <div className="grid gap-3 md:grid-cols-3">
+                <label className="space-y-1 text-sm">
+                  <span>Descripción</span>
+                  <Input value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                    placeholder="Descripción del asiento" />
+                </label>
                 <label className="space-y-1 text-sm">
                   <span>Fecha contable</span>
                   <Input type="date" value={date}
-                    onChange={e => setDate(e.target.value)} />
+                    onChange={(e) => setDate(e.target.value)} />
                 </label>
                 <label className="space-y-1 text-sm">
-                  <span>Concepto</span>
-                  <Input value={description}
-                    onChange={e => setDescription(e.target.value)}
-                    placeholder="Descripción del asiento" />
+                  <span>Origen</span>
+                  <Input value="CONTABILIDAD" readOnly className="bg-muted" />
                 </label>
               </div>
-              {lines.map((line, index) => (
-                <div key={index} className="grid gap-2 rounded-lg border p-3 lg:grid-cols-5">
-                  <select
-                    aria-label={`Cuenta de línea ${index + 1}`}
-                    className="rounded-md border bg-background p-2 text-sm lg:col-span-2"
-                    value={line.accountId}
-                    onChange={e => updateLine(index, "accountId", e.target.value)}
-                  >
-                    <option value="">Seleccionar cuenta</option>
-                    {accounts.map(account => (
-                      <option key={account.id} value={account.id}>
-                        {account.code} — {account.name}
-                      </option>
-                    ))}
-                  </select>
-                  <Input aria-label="Debe" type="number" min="0" step="0.01"
-                    placeholder="Debe" value={line.debit}
-                    onChange={e => updateLine(index, "debit", e.target.value)} />
-                  <Input aria-label="Haber" type="number" min="0" step="0.01"
-                    placeholder="Haber" value={line.credit}
-                    onChange={e => updateLine(index, "credit", e.target.value)} />
-                  <Button variant="outline" disabled={lines.length <= 2}
-                    onClick={() => setLines(previous => previous.filter((_, i) => i !== index))}>
-                    Quitar
-                  </Button>
-                  <Input className="lg:col-span-5"
-                    placeholder="Descripción de la línea (opcional)"
-                    value={line.description}
-                    onChange={e => updateLine(index, "description", e.target.value)} />
+
+              <div className="space-y-2">
+                <div className="grid grid-cols-[2fr_1fr_1fr_1fr_1fr_auto] gap-2 text-xs font-medium text-muted-foreground px-1">
+                  <span>Cuenta</span>
+                  <span>Debe</span>
+                  <span>Haber</span>
+                  <span>Proyecto</span>
+                  <span>Centro de costo</span>
+                  <span />
                 </div>
-              ))}
-              <Button variant="outline"
-                disabled={lines.length >= 100}
-                onClick={() => setLines(previous => [...previous, emptyLine()])}>
-                + Añadir línea
-              </Button>
+                {lines.map((line, index) => (
+                  <div key={index} className="grid grid-cols-[2fr_1fr_1fr_1fr_1fr_auto] gap-2 items-start">
+                    <div className="relative">
+                      <Input
+                        placeholder="Buscar cuenta..."
+                        value={accountSearch[index] ?? ""}
+                        onChange={(e) => {
+                          setAccountSearch(prev => ({ ...prev, [index]: e.target.value }));
+                          if (!e.target.value) updateLine(index, "accountId", "");
+                        }}
+                        onFocus={() => setAccountSearch(prev => ({ ...prev, [index]: prev[index] ?? "" }))}
+                      />
+                      {line.accountId && !accountSearch[index] && (
+                        <div className="absolute inset-0 flex items-center px-3 text-sm pointer-events-none bg-background rounded-md border">
+                          {accounts.find(a => a.id === line.accountId)?.code ?? ""} — {accounts.find(a => a.id === line.accountId)?.name ?? ""}
+                        </div>
+                      )}
+                      {(accountSearch[index] ?? "") !== "" && (
+                        <div className="absolute z-10 mt-1 max-h-48 w-full overflow-y-auto rounded-md border bg-background shadow-lg">
+                          {getFilteredAccounts(index).slice(0, 50).map(a => (
+                            <button
+                              key={a.id}
+                              type="button"
+                              className="w-full px-3 py-1.5 text-left text-sm hover:bg-muted/50"
+                              onClick={() => {
+                                updateLine(index, "accountId", a.id);
+                                setAccountSearch(prev => ({ ...prev, [index]: "" }));
+                              }}
+                            >
+                              <span className="font-mono">{a.code}</span> — {a.name}
+                            </button>
+                          ))}
+                          {getFilteredAccounts(index).length === 0 && (
+                            <p className="px-3 py-2 text-xs text-muted-foreground">Sin resultados</p>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                    <Input type="number" min="0" step="0.01"
+                      placeholder="0.00" value={line.debit}
+                      onChange={(e) => updateLine(index, "debit", e.target.value)} />
+                    <Input type="number" min="0" step="0.01"
+                      placeholder="0.00" value={line.credit}
+                      onChange={(e) => updateLine(index, "credit", e.target.value)} />
+                    <select
+                      className="rounded-md border bg-background px-2 py-2 text-sm h-10"
+                      value={line.projectId}
+                      onChange={(e) => updateLine(index, "projectId", e.target.value)}
+                    >
+                      <option value="">—</option>
+                      {projects.map(c => (
+                        <option key={c.id} value={c.id}>{c.code} — {c.name}</option>
+                      ))}
+                    </select>
+                    <select
+                      className="rounded-md border bg-background px-2 py-2 text-sm h-10"
+                      value={line.costCenterId}
+                      onChange={(e) => updateLine(index, "costCenterId", e.target.value)}
+                    >
+                      <option value="">—</option>
+                      {centers.map(c => (
+                        <option key={c.id} value={c.id}>{c.code} — {c.name}</option>
+                      ))}
+                    </select>
+                    <Button variant="outline" size="sm" className="h-10"
+                      disabled={lines.length <= 2}
+                      onClick={() => setLines(prev => prev.filter((_, i) => i !== index))}>
+                      <X className="h-4 w-4" />
+                    </Button>
+                  </div>
+                ))}
+                <Button variant="outline" size="sm"
+                  disabled={lines.length >= 100}
+                  onClick={() => setLines(prev => [...prev, emptyLine()])}>
+                  + Añadir línea
+                </Button>
+              </div>
             </fieldset>
+
             <div className="grid gap-3 rounded-lg bg-muted p-4 sm:grid-cols-3">
-              <div>Debe: <strong>${(debit / 100).toFixed(2)}</strong></div>
-              <div>Haber: <strong>${(credit / 100).toFixed(2)}</strong></div>
-              <div>Diferencia: <strong>${(Math.abs(debit-credit) / 100).toFixed(2)}</strong></div>
+              <div>Debe: <strong>${(debitTotal / 100).toFixed(2)}</strong></div>
+              <div>Haber: <strong>${(creditTotal / 100).toFixed(2)}</strong></div>
+              <div>Diferencia: <strong>${(Math.abs(debitTotal - creditTotal) / 100).toFixed(2)}</strong></div>
             </div>
             <div className="flex justify-end gap-2">
-              <Button variant="outline" disabled={busy}
-                onClick={() => setShowForm(false)}>Cancelar</Button>
+              <Button variant="outline" disabled={busy} onClick={() => setShowForm(false)}>
+                Cancelar
+              </Button>
               <Button
                 className="bg-[#FF0099] text-white hover:bg-[#D90082]"
                 disabled={!valid || busy}
-                onClick={save}>
+                onClick={save}
+              >
                 {busy ? "Guardando..." : "Guardar borrador"}
               </Button>
             </div>
@@ -346,132 +642,330 @@ export function JournalClient({
         </Card>
       )}
 
-      {reversing && canWrite && (
-        <Card>
-          <CardContent className="space-y-4 p-5">
-            <h2 className="text-lg font-semibold">
-              Reversar asiento {reversing.number}
-            </h2>
-            <p className="text-sm text-muted-foreground">
-              Se registrará un asiento inverso. El original
-              permanecerá en el historial contable.
-            </p>
-            <label className="block space-y-1 text-sm">
-              Fecha de reversión
-              <Input type="date" value={reverseDate}
-                disabled={busy}
-                min={reversing.date.slice(0, 10)}
-                onChange={e => setReverseDate(e.target.value)} />
-            </label>
-            <label className="block space-y-1 text-sm">
-              Motivo de reversión
-              <Input value={reverseReason}
-                maxLength={500} disabled={busy}
-                onChange={e => setReverseReason(e.target.value)} />
-            </label>
-            <div className="flex justify-end gap-2">
-              <Button variant="outline" disabled={busy}
-                onClick={() => setReversing(null)}>
-                Cancelar
-              </Button>
-              <Button variant="destructive"
-                disabled={busy || !reverseReason.trim() || !reverseDate}
-                onClick={confirmReversal}>
-                Confirmar reversión
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
+      <Card>
+        <CardContent className="p-0">
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b bg-muted/50">
+                  <th className="px-3 py-3 text-left font-medium w-12">#</th>
+                  <th className="px-3 py-3 text-left font-medium">Fecha</th>
+                  <th className="px-3 py-3 text-left font-medium">Registro</th>
+                  <th className="px-3 py-3 text-left font-medium">Secuencial</th>
+                  <th className="px-3 py-3 text-left font-medium">Origen</th>
+                  <th className="px-3 py-3 text-left font-medium">Ref. origen</th>
+                  <th className="px-3 py-3 text-right font-medium">Debe</th>
+                  <th className="px-3 py-3 text-right font-medium">Haber</th>
+                  <th className="px-3 py-3 text-center font-medium">Actualizaciones</th>
+                  <th className="px-3 py-3 text-center font-medium">Trazabilidad</th>
+                  <th className="px-3 py-3 text-right font-medium">Acciones</th>
+                </tr>
+              </thead>
+              <tbody>
+                {entries.length === 0 ? (
+                  <tr>
+                    <td colSpan={11} className="px-4 py-8 text-center text-muted-foreground">
+                      No hay asientos contables registrados.
+                    </td>
+                  </tr>
+                ) : (
+                  entries.map((entry, idx) => {
+                    const status = STATUS_LABELS[entry.status] ?? { label: entry.status, className: "bg-gray-100" };
+                    const rowNum = (page - 1) * pageSz + idx + 1;
+                    const modified = wasModified(entry);
+                    return (
+                      <tr key={entry.id} className="border-b last:border-0 hover:bg-muted/30">
+                        <td className="px-3 py-2 text-muted-foreground">{rowNum}</td>
+                        <td className="px-3 py-2 whitespace-nowrap">{formatDate(entry.date)}</td>
+                        <td className="px-3 py-2">
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono text-xs">{entry.number}</span>
+                            <span className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${status.className}`}>
+                              {status.label}
+                            </span>
+                          </div>
+                        </td>
+                        <td className="px-3 py-2 font-mono text-xs">
+                          {sequentialFromNumber(entry.number)}
+                        </td>
+                        <td className="px-3 py-2 text-xs">
+                          {SOURCE_LABELS[entry.sourceType] ?? entry.sourceType}
+                        </td>
+                        <td className="px-3 py-2 text-xs text-muted-foreground max-w-[120px] truncate">
+                          {entry.sourceId ?? "—"}
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono text-xs">
+                          {formatAmount(entry.totalDebit)}
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono text-xs">
+                          {formatAmount(entry.totalCredit)}
+                        </td>
+                        <td className="px-3 py-2 text-center">
+                          {modified ? (
+                            <button
+                              className="inline-flex items-center gap-1 text-xs text-amber-700 hover:underline"
+                              onClick={() => showHistory(entry)}
+                            >
+                              <History className="h-3 w-3" /> Modificado
+                            </button>
+                          ) : (
+                            <span className="text-xs text-muted-foreground">SIN MODIFICACIONES</span>
+                          )}
+                        </td>
+                        <td className="px-3 py-2 text-center">
+                          <Button
+                            size="sm" variant="ghost"
+                            onClick={() => showTrace(entry)}
+                          >
+                            <Eye className="h-3.5 w-3.5" />
+                          </Button>
+                        </td>
+                        <td className="px-3 py-2 text-right relative">
+                          <Button
+                            size="sm" variant="ghost"
+                            onClick={() => setActionMenuId(actionMenuId === entry.id ? null : entry.id)}
+                          >
+                            <MoreHorizontal className="h-4 w-4" />
+                          </Button>
+                          {actionMenuId === entry.id && (
+                            <div className="absolute right-0 top-full z-20 mt-1 w-44 rounded-md border bg-background shadow-lg">
+                              <button
+                                className="flex w-full items-center gap-2 px-3 py-2 text-sm hover:bg-muted/50"
+                                onClick={() => printPdf(entry.id)}
+                              >
+                                <Printer className="h-3.5 w-3.5" /> Imprimir
+                              </button>
+                              {canWrite && entry.status === "DRAFT" && entry.sourceType === "MANUAL" && (
+                                <button
+                                  className="flex w-full items-center gap-2 px-3 py-2 text-sm hover:bg-muted/50"
+                                  onClick={() => editEntry(entry)}
+                                >
+                                  <Pencil className="h-3.5 w-3.5" /> Editar
+                                </button>
+                              )}
+                              {canWrite && (
+                                <button
+                                  className="flex w-full items-center gap-2 px-3 py-2 text-sm hover:bg-muted/50"
+                                  onClick={() => duplicateEntry(entry)}
+                                >
+                                  <Copy className="h-3.5 w-3.5" /> Duplicar
+                                </button>
+                              )}
+                              {canWrite && entry.status === "DRAFT" && entry.sourceType === "MANUAL" && (
+                                <button
+                                  className="flex w-full items-center gap-2 px-3 py-2 text-sm text-green-700 hover:bg-muted/50"
+                                  onClick={() => {
+                                    setActionMenuId(null);
+                                    postEntry(entry.id);
+                                  }}
+                                >
+                                  <FileText className="h-3.5 w-3.5" /> Contabilizar
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </CardContent>
+      </Card>
+
+      <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
+        <div className="flex items-center gap-2">
+          <span className="text-muted-foreground">
+            {total} registro{total !== 1 ? "s" : ""}
+          </span>
+          <select
+            className="rounded-md border bg-background px-2 py-1 text-sm"
+            value={pageSz}
+            onChange={(e) => changePageSize(Number(e.target.value))}
+          >
+            <option value={10}>10</option>
+            <option value={25}>25</option>
+            <option value={50}>50</option>
+            <option value={100}>100</option>
+          </select>
+          <span className="text-muted-foreground">por página</span>
+        </div>
+        <div className="flex items-center gap-2">
+          <Button size="sm" variant="outline" disabled={page <= 1 || busy} onClick={() => goPage(page - 1)}>
+            <ChevronLeft className="h-4 w-4" />
+          </Button>
+          <span>Página {page} de {totalPg || 1}</span>
+          <Button size="sm" variant="outline" disabled={page >= totalPg || busy} onClick={() => goPage(page + 1)}>
+            <ChevronRight className="h-4 w-4" />
+          </Button>
+        </div>
+      </div>
+
+      {traceEntry && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <Card className="w-full max-w-2xl max-h-[80vh] overflow-y-auto">
+            <CardContent className="p-5 space-y-4">
+              <div className="flex items-center justify-between">
+                <h2 className="text-lg font-semibold">
+                  Trazabilidad — {traceEntry.number}
+                </h2>
+                <Button size="sm" variant="ghost" onClick={() => setTraceEntry(null)}>
+                  <X className="h-4 w-4" />
+                </Button>
+              </div>
+              {traceLoading ? (
+                <p className="text-sm text-muted-foreground py-4 text-center">Consultando relaciones...</p>
+              ) : (
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b bg-muted/50">
+                      <th className="px-3 py-2 text-left font-medium">#</th>
+                      <th className="px-3 py-2 text-left font-medium">Módulo</th>
+                      <th className="px-3 py-2 text-left font-medium">Referencia</th>
+                      <th className="px-3 py-2 text-left font-medium">Origen</th>
+                      <th className="px-3 py-2 text-left font-medium">Relación</th>
+                      <th className="px-3 py-2 text-center font-medium">PDF</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {traceItems.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="px-3 py-4 text-center text-muted-foreground text-xs">
+                          Sin documentos relacionados.
+                        </td>
+                      </tr>
+                    ) : (
+                      traceItems.map((item, idx) => (
+                        <tr key={idx} className="border-b last:border-0">
+                          <td className="px-3 py-2">{idx + 1}</td>
+                          <td className="px-3 py-2">{item.module}</td>
+                          <td className="px-3 py-2 font-mono text-xs">{item.reference}</td>
+                          <td className="px-3 py-2 text-xs">{item.origin}</td>
+                          <td className="px-3 py-2 text-xs">{item.relation}</td>
+                          <td className="px-3 py-2 text-center">
+                            {item.pdfUrl ? (
+                              <a
+                                href={item.pdfUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center text-[#FF0099] hover:underline"
+                              >
+                                <Download className="h-3.5 w-3.5" />
+                              </a>
+                            ) : null}
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              )}
+              <div className="rounded-lg border p-3">
+                <h3 className="mb-2 text-sm font-medium">Detalle del asiento</h3>
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="border-b text-muted-foreground">
+                      <th className="pb-1 text-left">Cuenta</th>
+                      <th className="pb-1 text-right">Débito</th>
+                      <th className="pb-1 text-right">Crédito</th>
+                      <th className="pb-1 text-left">Proyecto</th>
+                      <th className="pb-1 text-left">Centro costo</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {traceEntry.lines.map((l) => (
+                      <tr key={l.id} className="border-b last:border-0">
+                        <td className="py-1 font-mono">{l.account.code} {l.account.name}</td>
+                        <td className="py-1 text-right">{formatAmount(l.debit)}</td>
+                        <td className="py-1 text-right">{formatAmount(l.credit)}</td>
+                        <td className="py-1 text-xs text-muted-foreground">
+                          {l.project ? `${l.project.code} — ${l.project.name}` : "—"}
+                        </td>
+                        <td className="py-1 text-xs text-muted-foreground">
+                          {l.costCenter ? `${l.costCenter.code} — ${l.costCenter.name}` : "—"}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <div className="flex justify-end">
+                <Button variant="outline" onClick={() => setTraceEntry(null)}>
+                  Cerrar
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
       )}
 
-      {initialEntries.length === 0 ? (
-        <Card>
-          <CardContent className="p-6 text-center text-sm text-muted-foreground">
-            No hay asientos contables registrados.
-          </CardContent>
-        </Card>
-      ) : (
-        <div className="space-y-3">
-          {initialEntries.map((entry) => {
-            const status = STATUS_LABELS[entry.status] ?? { label: entry.status, className: "bg-gray-100" };
-            return (
-              <Card key={entry.id}>
-                <CardContent className="p-4">
-                  <div className="flex items-start justify-between gap-4">
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono text-sm font-semibold">{entry.number}</span>
-                        <span className={`rounded px-2 py-0.5 text-xs font-medium ${status.className}`}>
-                          {status.label}
+      {historyEntry && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <Card className="w-full max-w-lg max-h-[80vh] overflow-y-auto">
+            <CardContent className="p-5 space-y-4">
+              <div className="flex items-center justify-between">
+                <h2 className="text-lg font-semibold">
+                  Historial — {historyEntry.number}
+                </h2>
+                <Button size="sm" variant="ghost" onClick={() => setHistoryEntry(null)}>
+                  <X className="h-4 w-4" />
+                </Button>
+              </div>
+              {historyLogs.length === 0 ? (
+                <p className="text-sm text-muted-foreground">Sin registros de auditoría.</p>
+              ) : (
+                <div className="space-y-3">
+                  {historyLogs.map((log) => (
+                    <div key={log.id} className="rounded-lg border p-3 text-sm">
+                      <div className="flex items-center justify-between">
+                        <span className="font-medium">
+                          {AUDIT_ACTION_LABELS[log.action] ?? log.action}
+                        </span>
+                        <span className="text-xs text-muted-foreground">
+                          {formatDateTime(log.createdAt)}
                         </span>
                       </div>
-                      <p className="mt-1 text-sm text-muted-foreground">{entry.description}</p>
-                      <p className="mt-0.5 text-xs text-muted-foreground">
-                        {new Date(entry.date).toLocaleDateString("es-EC")} · {entry.sourceType}
-                      </p>
+                      {log.user && (
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          Por: {log.user.name || log.user.email || "Usuario"}
+                        </p>
+                      )}
+                      {log.metadata && (
+                        <div className="mt-2 space-y-0.5 text-xs text-muted-foreground">
+                          {log.metadata.previousDescription &&
+                            log.metadata.previousDescription !== log.metadata.nextDescription && (
+                              <p>Descripción: &ldquo;{log.metadata.previousDescription}&rdquo; → &ldquo;{log.metadata.nextDescription}&rdquo;</p>
+                            )}
+                          {log.metadata.previousDate &&
+                            log.metadata.previousDate !== log.metadata.nextDate && (
+                              <p>Fecha: {log.metadata.previousDate.slice(0, 10)} → {log.metadata.nextDate?.slice(0, 10)}</p>
+                            )}
+                          {log.metadata.previousDebit &&
+                            log.metadata.previousDebit !== log.metadata.nextDebit && (
+                              <p>Débito: {log.metadata.previousDebit} → {log.metadata.nextDebit}</p>
+                            )}
+                          {log.metadata.previousCredit &&
+                            log.metadata.previousCredit !== log.metadata.nextCredit && (
+                              <p>Crédito: {log.metadata.previousCredit} → {log.metadata.nextCredit}</p>
+                            )}
+                          {log.metadata.reason && (
+                            <p>Motivo: {log.metadata.reason}</p>
+                          )}
+                        </div>
+                      )}
                     </div>
-                    <div className="text-right text-sm">
-                      <p>D: {Number(entry.totalDebit).toFixed(2)}</p>
-                      <p>C: {Number(entry.totalCredit).toFixed(2)}</p>
-                    </div>
-                  </div>
-
-                  {canWrite && entry.status === "DRAFT" &&
-                    entry.sourceType === "MANUAL" && (
-                      <div className="mt-3 flex justify-end gap-2">
-                        <Button size="sm" variant="outline"
-                          disabled={busy}
-                          onClick={() => editEntry(entry)}>
-                          Editar
-                        </Button>
-                        <Button size="sm" disabled={busy || showForm}
-                          onClick={() => postEntry(entry.id)}>
-                          Contabilizar
-                        </Button>
-                      </div>
-                  )}
-                  {canWrite && entry.status === "POSTED" &&
-                    entry.sourceType === "MANUAL" && (
-                      <div className="mt-3 flex justify-end">
-                        <Button size="sm" variant="outline"
-                          disabled={busy}
-                          onClick={() => {
-                            setShowForm(false);
-                            setEditing(null);
-                            setReversing(entry);
-                            setReverseDate(today());
-                            setReverseReason("");
-                            setError("");
-                            setSuccess("");
-                          }}>
-                          Reversar
-                        </Button>
-                      </div>
-                  )}
-                  <table className="mt-3 w-full text-xs">
-                    <thead>
-                      <tr className="border-b text-muted-foreground">
-                        <th className="pb-1 text-left">Cuenta</th>
-                        <th className="pb-1 text-left">Descripción</th>
-                        <th className="pb-1 text-right">Débito</th>
-                        <th className="pb-1 text-right">Crédito</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {entry.lines.map((line) => (
-                        <tr key={line.id} className="border-b last:border-0">
-                          <td className="py-1 font-mono">{line.account.code} {line.account.name}</td>
-                          <td className="py-1 text-muted-foreground">{line.description ?? ""}</td>
-                          <td className="py-1 text-right">{Number(line.debit).toFixed(2)}</td>
-                          <td className="py-1 text-right">{Number(line.credit).toFixed(2)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </CardContent>
-              </Card>
-            );
-          })}
+                  ))}
+                </div>
+              )}
+              <div className="flex justify-end">
+                <Button variant="outline" onClick={() => setHistoryEntry(null)}>
+                  Cerrar
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
         </div>
       )}
     </div>

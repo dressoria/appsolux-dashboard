@@ -93,7 +93,7 @@ const issues: TaxIssue[] = [
   { code: "WARN", severity: "WARNING", type: "PERIOD", document: null, description: "Advertencia real", action: "Revisar período", href: null },
   { code: "INFO", severity: "INFO", type: "PERIOD", document: null, description: "Información real", action: "Consultar", href: null },
 ];
-const ats = () => buildAtsPeriodData({ tenantId: "tenant-a", period: parseTaxPeriod({ year: 2025, month: 9 }), profile: { ruc: "1790016919001", legalName: "Empresa de prueba", regime: null }, documents: [], inbox: [], undatedCount: 0 });
+const ats = () => buildAtsPeriodData({ tenantId: "tenant-a", period: parseTaxPeriod({ year: 2025, month: 9 }), profile: { ruc: "1790016919001", legalName: "Empresa de prueba", address: null, regime: null }, documents: [], inbox: [], undatedCount: 0 });
 
 test("diagnostic grouping preserves severity and all original issues", () => {
   const grouped = taxIssueGroups(issues);

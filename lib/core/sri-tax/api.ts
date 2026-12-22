@@ -6,6 +6,7 @@ import { loadTaxSnapshot } from "./repository";
 import { parseTaxPeriod, periodFromSearch, TaxInputError } from "./tax-period";
 import { buildAtsPeriodData } from "./ats-data";
 import { buildAtsSummary } from "./ats-summary";
+import { buildTalonResumen } from "./ats-talon-data";
 import { buildAtsXml, validateAtsXsd } from "./ats-xml";
 import { buildIva104Report, parseIvaManualInputs } from "./iva-104-report";
 import {
@@ -17,7 +18,7 @@ import {
 import { buildSriTaxSummary } from "./sri-tax-summary";
 import { validateTaxSnapshot } from "./tax-validations";
 import {
-  atsSummaryLines,
+  talonSummaryLines,
   ivaReportLines,
   ivaReportXlsx,
   taxReportPdf,
@@ -221,13 +222,14 @@ export async function handleTaxRequest(
       );
     }
     if (endpoint === "ats-summary") {
+      const talon = buildTalonResumen(ats);
       if (params.get("format") === "pdf")
         return download(
-          await taxReportPdf(atsSummaryLines(ats)),
+          await taxReportPdf(talonSummaryLines(talon)),
           "application/pdf",
-          `ATS_Resumen_${period.key}_Facturom.pdf`,
+          `ATS_Talon_Resumen_${period.key}_Facturom.pdf`,
         );
-      return json(buildAtsSummary(ats));
+      return json(talon);
     }
     return json(ats);
   } catch (error) {

@@ -1,0 +1,2 @@
+-- AlterEnum
+ALTER TYPE "AccountingAccountMappingKey" ADD VALUE 'PENDING_INVOICE_MERCHANDISE';

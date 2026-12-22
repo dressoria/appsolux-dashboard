@@ -13,7 +13,7 @@ export async function GET() {
     where: {
       tenantId: access.tenant.id,
       createdByUserId: access.user.id,
-      status: { in: ["PROPOSED", "SAVED", "CREATED"] },
+      status: { in: ["PROPOSED", "SAVED", "CREATED", "DISCARDED"] },
     },
     include: {
       customer: { select: { id: true, name: true, identification: true } },

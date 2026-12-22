@@ -8,6 +8,7 @@ import type { getReceivedSyncState } from "@/lib/core/sri-tax/received-documents
 import type { TaxIssue } from "@/lib/core/sri-tax/types";
 import { ReceivedDocumentsClient } from "./received-documents-client";
 import { AtsReportClient } from "./ats-report-client";
+import { AtsTalonClient } from "./ats-talon-client";
 import { Iva104Client } from "./iva-104-client";
 import { ObligationsOverview } from "./obligations-overview";
 import {
@@ -34,6 +35,8 @@ export const periodQuery = (period: PeriodSelection) =>
     frequency: period.frequency,
   }).toString();
 
+export type DocTypeFilter = "ALL" | "ELECTRONIC" | "PHYSICAL";
+
 export function TaxCenterClient({
   view,
   initialYear,
@@ -50,7 +53,9 @@ export function TaxCenterClient({
   });
   const [period, setPeriod] = useState(selection);
   const [revision, setRevision] = useState(0);
+  const [docFilter, setDocFilter] = useState<DocTypeFilter>("ALL");
   if (view === "received") return <ReceivedDocumentsClient />;
+  const isAts = view === "ats" || view === "ats-summary";
   return (
     <div className="space-y-6">
       <form
@@ -61,7 +66,7 @@ export function TaxCenterClient({
           setRevision((value) => value + 1);
         }}
       >
-        <label className="grid gap-1 text-sm">
+        <label className="grid gap-1 text-sm font-medium">
           Presentación
           <select
             aria-label="Frecuencia de consulta"
@@ -85,7 +90,7 @@ export function TaxCenterClient({
             <option value="SEMIANNUAL">Semestral</option>
           </select>
         </label>
-        <label className="grid gap-1 text-sm">
+        <label className="grid gap-1 text-sm font-medium">
           {selection.frequency === "MONTHLY" ? "Mes" : "Semestre"}
           <select
             aria-label={selection.frequency === "MONTHLY" ? "Mes" : "Semestre"}
@@ -122,7 +127,7 @@ export function TaxCenterClient({
             )}
           </select>
         </label>
-        <label className="grid gap-1 text-sm">
+        <label className="grid gap-1 text-sm font-medium">
           Año
           <input
             className={`${fieldClass} w-28`}
@@ -136,25 +141,41 @@ export function TaxCenterClient({
             }
           />
         </label>
-        <BlobButton
-          type="submit"
-        >
-          {view === "ats" ? "Preparar ATS" : "Consultar período"}
+        {isAts && (
+          <label className="grid gap-1 text-sm font-medium">
+            Tipo de documento
+            <select
+              aria-label="Tipo de documento"
+              className={fieldClass}
+              value={docFilter}
+              onChange={(e) => setDocFilter(e.target.value as DocTypeFilter)}
+            >
+              <option value="ALL">Todos</option>
+              <option value="ELECTRONIC">Electrónicos</option>
+              <option value="PHYSICAL">Físicos</option>
+            </select>
+          </label>
+        )}
+        <BlobButton type="submit">
+          {view === "ats-summary" ? "Procesar" : "Consultar período"}
         </BlobButton>
       </form>
-      <p className="text-sm text-muted-foreground">
-        Período consultado: {period.month.toString().padStart(2, "0")}/
-        {period.year} ·{" "}
-        {period.frequency === "MONTHLY" ? "Mensual" : "Semestral"}. La
-        frecuencia requiere verificar tu obligación tributaria.
-      </p>
       {view === "summary" && <SummaryClient query={`${periodQuery(period)}&revision=${revision}`} />}
-      {(view === "ats" || view === "ats-summary") && (
+      {view === "ats-summary" && (
+        <AtsTalonClient
+          key={periodQuery(period)}
+          query={periodQuery(period)}
+          revision={revision}
+          docFilter={docFilter}
+        />
+      )}
+      {view === "ats" && (
         <AtsReportClient
           key={periodQuery(period)}
           query={periodQuery(period)}
-          summary={view === "ats-summary"}
+          summary={false}
           revision={revision}
+          docFilter={docFilter}
         />
       )}
       {view === "iva-104" && (

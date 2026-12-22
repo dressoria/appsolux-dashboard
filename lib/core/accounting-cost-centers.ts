@@ -25,23 +25,35 @@ export async function createCostCenter(
     description?: string;
     type?: AccountingCostCenterType;
     parentId?: string;
+    active?: boolean;
   },
 ) {
   const prisma = getPrismaClient();
+  const type = data.type ?? "COST_CENTER";
+
+  const existing = await prisma.accountingCostCenter.findFirst({
+    where: { tenantId, code: data.code, type },
+  });
+  if (existing) {
+    throw new Error(`Ya existe un ${type === "PROJECT" ? "proyecto" : "centro de costo"} con código "${data.code}".`);
+  }
+
   if (data.parentId) {
     const parent = await prisma.accountingCostCenter.findFirst({
       where: { id: data.parentId, tenantId, active: true },
     });
     if (!parent) throw new Error("Centro superior inválido.");
   }
+
   return prisma.accountingCostCenter.create({
     data: {
       tenantId,
-      code: data.code,
-      name: data.name,
+      code: data.code.trim(),
+      name: data.name.trim(),
       description: data.description ?? null,
-      type: data.type ?? "COST_CENTER",
+      type,
       parentId: data.parentId ?? null,
+      active: data.active !== false,
     },
   });
 }
@@ -49,13 +61,19 @@ export async function createCostCenter(
 export async function updateCostCenter(
   tenantId: string,
   id: string,
-  data: { name?: string; description?: string; active?: boolean },
+  data: {
+    code?: string;
+    name?: string;
+    description?: string;
+    active?: boolean;
+  },
 ) {
   const prisma = getPrismaClient();
   return prisma.accountingCostCenter.update({
     where: { id, tenantId },
     data: {
-      ...(data.name !== undefined && { name: data.name }),
+      ...(data.code !== undefined && { code: data.code.trim() }),
+      ...(data.name !== undefined && { name: data.name.trim() }),
       ...(data.description !== undefined && { description: data.description }),
       ...(data.active !== undefined && { active: data.active }),
     },

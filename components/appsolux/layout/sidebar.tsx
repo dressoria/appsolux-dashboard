@@ -197,19 +197,19 @@ export function buildSidebarNavigation(
       items: [
         link("Resumen", routes.facturacionAccounting, "book-open", true),
         link("Plan de cuentas", routes.facturacionAccountingChartOfAccounts),
-        link("Parámetros", routes.facturacionAccountingParameters),
+        link("Parámetros contables", routes.facturacionAccountingParameters),
         link("Códigos retención", routes.facturacionAccountingTaxCodes),
         link("Costos y gastos", routes.facturacionAccountingCostsExpenses),
         link("Centros de costo", routes.facturacionAccountingCostCenters),
         link("Periodos", routes.facturacionAccountingPeriods),
-        link("Asientos", routes.facturacionAccountingJournal),
+        link("Libro diario", routes.facturacionAccountingJournal),
         {
           kind: "submenu",
           title: "Reportes contables",
           items: [
             link("Libro mayor", routes.facturacionAccountingLedger),
-            link("Estado de resultados", routes.facturacionAccountingIncomeStatement),
-            link("Balance general", routes.facturacionAccountingBalanceSheet),
+            link("Pérdidas y ganancias", routes.facturacionAccountingIncomeStatement),
+            link("Situación financiera", routes.facturacionAccountingBalanceSheet),
             link("Balance de comprobación", routes.facturacionAccountingTrialBalance),
             link("Flujo de efectivo", routes.facturacionAccountingCashFlow),
             link("Cambios en patrimonio", routes.facturacionAccountingEquityChanges),

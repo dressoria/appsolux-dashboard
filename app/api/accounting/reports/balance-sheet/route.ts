@@ -4,7 +4,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { getCurrentTenant } from "@/lib/tenant/current-tenant";
 import { gateModuleApiAccess } from "@/lib/core/capabilities";
-import { getBalanceSheet } from "@/lib/core/accounting-reports";
+import { getBalanceSheetReport } from "@/lib/core/accounting-reports";
 import { getActivePlan } from "@/lib/core/accounting-plan";
 
 export async function GET(req: NextRequest) {
@@ -24,22 +24,19 @@ export async function GET(req: NextRequest) {
   const dateTo = sp.get("dateTo");
   try {
     if (dateTo) parseAccountingReportDate(dateTo, true);
-
   } catch (error) {
-    return NextResponse.json({
-      error: error instanceof Error ? error.message : "Fechas inválidas.",
-    }, { status: 400 });
+    return NextResponse.json({ error: error instanceof Error ? error.message : "Fechas inválidas." }, { status: 400 });
   }
-
 
   if (!dateTo) {
     return NextResponse.json({ error: "Parámetro requerido: dateTo." }, { status: 400 });
   }
 
-  const result = await getBalanceSheet(tenant.id, {
+  const result = await getBalanceSheetReport(tenant.id, {
     planId: plan.id,
-    dateFrom: new Date(0),
     dateTo: parseAccountingReportDate(dateTo, true),
+    projectId: sp.get("projectId") || undefined,
+    costCenterId: sp.get("costCenterId") || undefined,
   });
 
   return NextResponse.json(result);

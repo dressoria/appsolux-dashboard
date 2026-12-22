@@ -596,6 +596,474 @@ export type EquityChangeRow = {
   closingBalance: Decimal;
 };
 
+// ─── Hierarchical report helpers ─────────────────────────────────────
+
+type HAcct = { id: string; parentId: string | null; isGroup: boolean };
+
+function aggregateTree(
+  accounts: HAcct[],
+  leafValues: Map<string, Decimal[]>,
+  numCols: number,
+): Map<string, Decimal[]> {
+  const idSet = new Set(accounts.map(a => a.id));
+  const childrenOf = new Map<string | null, string[]>();
+  for (const a of accounts) {
+    const p = a.parentId && idSet.has(a.parentId) ? a.parentId : null;
+    const list = childrenOf.get(p) ?? [];
+    list.push(a.id);
+    childrenOf.set(p, list);
+  }
+  const zeros = () => Array.from({ length: numCols }, () => new Decimal(0));
+  const out = new Map<string, Decimal[]>();
+  function walk(id: string): Decimal[] {
+    if (out.has(id)) return out.get(id)!;
+    const kids = childrenOf.get(id) ?? [];
+    if (kids.length === 0) {
+      const v = leafValues.get(id) ?? zeros();
+      out.set(id, v);
+      return v;
+    }
+    const t = zeros();
+    for (const k of kids) {
+      const kv = walk(k);
+      for (let i = 0; i < numCols; i++) t[i] = t[i].plus(kv[i]);
+    }
+    out.set(id, t);
+    return t;
+  }
+  for (const r of childrenOf.get(null) ?? []) walk(r);
+  for (const a of accounts) if (!out.has(a.id)) out.set(a.id, leafValues.get(a.id) ?? zeros());
+  return out;
+}
+
+function keepNonZero(accounts: HAcct[], vals: Map<string, Decimal[]>): Set<string> {
+  const idSet = new Set(accounts.map(a => a.id));
+  const byId = new Map(accounts.map(a => [a.id, a]));
+  const keep = new Set<string>();
+  for (const a of accounts) {
+    const v = vals.get(a.id);
+    if (v && v.some(d => !d.isZero())) {
+      keep.add(a.id);
+      let p = a.parentId;
+      while (p && idSet.has(p)) { keep.add(p); p = byId.get(p)!.parentId; }
+    }
+  }
+  return keep;
+}
+
+// ─── Enhanced report types ──────────────────────────────────────────
+
+export type EnhancedReportFilters = {
+  planId: string;
+  dateFrom: Date;
+  dateTo: Date;
+  sourceType?: string;
+  projectId?: string;
+  costCenterId?: string;
+};
+
+// ─── General Ledger Summary ─────────────────────────────────────────
+
+export type LedgerSummaryRow = {
+  accountId: string; code: string; name: string; f101Code: string | null;
+  level: number; isGroup: boolean;
+  saldoAnterior: Decimal; debit: Decimal; credit: Decimal; saldo: Decimal;
+};
+
+export async function getGeneralLedgerSummary(
+  tenantId: string,
+  filters: EnhancedReportFilters & { accountId?: string },
+): Promise<{ rows: LedgerSummaryRow[]; totals: { saldoAnterior: Decimal; debit: Decimal; credit: Decimal; saldo: Decimal } }> {
+  const prisma = getPrismaClient();
+  const accWhere: Record<string, unknown> = { tenantId, planId: filters.planId, active: true };
+  if (filters.accountId) accWhere.id = filters.accountId;
+  const accounts = await prisma.accountingAccount.findMany({ where: accWhere as never, orderBy: { code: "asc" } });
+
+  const leafIds = accounts.filter(a => !a.isGroup).map(a => a.id);
+  const z4 = { saldoAnterior: new Decimal(0), debit: new Decimal(0), credit: new Decimal(0), saldo: new Decimal(0) };
+  if (leafIds.length === 0) return { rows: [], totals: z4 };
+
+  const lw: Record<string, unknown> = {
+    tenantId, accountId: { in: leafIds },
+    ...(filters.projectId ? { projectId: filters.projectId } : {}),
+    ...(filters.costCenterId ? { costCenterId: filters.costCenterId } : {}),
+  };
+  const ew: Record<string, unknown> = {
+    tenantId, status: { in: ["POSTED", "REVERSED"] },
+    ...(filters.sourceType ? { sourceType: filters.sourceType } : {}),
+  };
+
+  const [prevLines, periodLines] = await Promise.all([
+    prisma.accountingJournalLine.groupBy({
+      by: ["accountId"],
+      where: { ...lw, entry: { ...ew, date: { lt: filters.dateFrom } } } as never,
+      _sum: { debit: true, credit: true },
+    }),
+    prisma.accountingJournalLine.groupBy({
+      by: ["accountId"],
+      where: { ...lw, entry: { ...ew, date: { gte: filters.dateFrom, lte: filters.dateTo } } } as never,
+      _sum: { debit: true, credit: true },
+    }),
+  ]);
+
+  const prevMap = new Map(prevLines.map(l => [l.accountId, { d: l._sum.debit ?? new Decimal(0), c: l._sum.credit ?? new Decimal(0) }]));
+  const perMap = new Map(periodLines.map(l => [l.accountId, { d: l._sum.debit ?? new Decimal(0), c: l._sum.credit ?? new Decimal(0) }]));
+  const accById = new Map(accounts.map(a => [a.id, a]));
+
+  const leafVals = new Map<string, Decimal[]>();
+  for (const id of leafIds) {
+    const acc = accById.get(id)!;
+    const prev = prevMap.get(id);
+    const per = perMap.get(id);
+    const isD = acc.normalBalance === "DEBIT";
+    const sa = isD
+      ? (prev?.d ?? new Decimal(0)).minus(prev?.c ?? new Decimal(0))
+      : (prev?.c ?? new Decimal(0)).minus(prev?.d ?? new Decimal(0));
+    const db = per?.d ?? new Decimal(0);
+    const cr = per?.c ?? new Decimal(0);
+    const saldo = isD ? sa.plus(db).minus(cr) : sa.plus(cr).minus(db);
+    leafVals.set(id, [sa, db, cr, saldo]);
+  }
+
+  const agg = aggregateTree(accounts, leafVals, 4);
+  const keepSet = keepNonZero(accounts, agg);
+
+  const rows: LedgerSummaryRow[] = [];
+  let tsa = new Decimal(0), tdb = new Decimal(0), tcr = new Decimal(0), tsl = new Decimal(0);
+
+  for (const acc of accounts) {
+    if (!keepSet.has(acc.id)) continue;
+    const v = agg.get(acc.id)!;
+    rows.push({
+      accountId: acc.id, code: acc.code, name: acc.name, f101Code: acc.f101Code,
+      level: acc.level, isGroup: acc.isGroup,
+      saldoAnterior: v[0], debit: v[1], credit: v[2], saldo: v[3],
+    });
+    if (!acc.parentId || !accounts.find(a => a.id === acc.parentId)) {
+      tsa = tsa.plus(v[0]); tdb = tdb.plus(v[1]); tcr = tcr.plus(v[2]); tsl = tsl.plus(v[3]);
+    }
+  }
+  return { rows, totals: { saldoAnterior: tsa, debit: tdb, credit: tcr, saldo: tsl } };
+}
+
+// ─── General Ledger Detail (paginated) ──────────────────────────────
+
+export type LedgerDetailRow = {
+  date: Date; entryNumber: string; sequential: number; description: string;
+  sourceType: string; sourceId: string | null;
+  debit: Decimal; credit: Decimal; runningBalance: Decimal;
+};
+
+export async function getGeneralLedgerDetail(
+  tenantId: string,
+  filter: {
+    accountId: string; dateFrom: Date; dateTo: Date;
+    sourceType?: string; projectId?: string; costCenterId?: string;
+    search?: string; page: number; pageSize: number;
+  },
+): Promise<{ rows: LedgerDetailRow[]; total: number; saldoAnterior: Decimal }> {
+  const prisma = getPrismaClient();
+  const account = await prisma.accountingAccount.findFirst({
+    where: { id: filter.accountId, tenantId },
+    select: { normalBalance: true },
+  });
+  if (!account) throw new Error("Cuenta no encontrada.");
+
+  const lw: Record<string, unknown> = {
+    tenantId, accountId: filter.accountId,
+    ...(filter.projectId ? { projectId: filter.projectId } : {}),
+    ...(filter.costCenterId ? { costCenterId: filter.costCenterId } : {}),
+  };
+  const ew: Record<string, unknown> = {
+    tenantId, status: { in: ["POSTED", "REVERSED"] },
+    ...(filter.sourceType ? { sourceType: filter.sourceType } : {}),
+    ...(filter.search ? { OR: [
+      { description: { contains: filter.search, mode: "insensitive" } },
+      { number: { contains: filter.search, mode: "insensitive" } },
+    ] } : {}),
+  };
+
+  const prevAgg = await prisma.accountingJournalLine.aggregate({
+    where: { ...lw, entry: { ...ew, date: { lt: filter.dateFrom } } } as never,
+    _sum: { debit: true, credit: true },
+  });
+  const pD = prevAgg._sum.debit ?? new Decimal(0);
+  const pC = prevAgg._sum.credit ?? new Decimal(0);
+  const saldoAnterior = account.normalBalance === "DEBIT" ? pD.minus(pC) : pC.minus(pD);
+
+  const dateFilter = { gte: filter.dateFrom, lte: filter.dateTo };
+  const periodWhere = { ...lw, entry: { ...ew, date: dateFilter } } as never;
+
+  const total = await prisma.accountingJournalLine.count({ where: periodWhere });
+  const skip = (filter.page - 1) * filter.pageSize;
+  let runBal = saldoAnterior;
+
+  if (skip > 0) {
+    const pre = await prisma.accountingJournalLine.findMany({
+      where: periodWhere,
+      select: { debit: true, credit: true },
+      orderBy: [{ entry: { date: "asc" } }, { entry: { number: "asc" } }, { id: "asc" }],
+      take: skip,
+    });
+    for (const l of pre) {
+      runBal = account.normalBalance === "DEBIT"
+        ? runBal.plus(l.debit).minus(l.credit) : runBal.plus(l.credit).minus(l.debit);
+    }
+  }
+
+  const lines = await prisma.accountingJournalLine.findMany({
+    where: periodWhere,
+    include: { entry: { select: { number: true, date: true, description: true, sourceType: true, sourceId: true } } },
+    orderBy: [{ entry: { date: "asc" } }, { entry: { number: "asc" } }, { id: "asc" }],
+    skip, take: filter.pageSize,
+  });
+
+  const rows: LedgerDetailRow[] = lines.map(l => {
+    runBal = account.normalBalance === "DEBIT"
+      ? runBal.plus(l.debit).minus(l.credit) : runBal.plus(l.credit).minus(l.debit);
+    const parts = l.entry.number.split("-");
+    return {
+      date: l.entry.date, entryNumber: l.entry.number,
+      sequential: parseInt(parts[parts.length - 1] ?? "0", 10),
+      description: l.entry.description, sourceType: l.entry.sourceType,
+      sourceId: l.entry.sourceId, debit: l.debit, credit: l.credit, runningBalance: runBal,
+    };
+  });
+  return { rows, total, saldoAnterior };
+}
+
+// ─── Trial Balance Report ───────────────────────────────────────────
+
+export type TrialBalanceReportRow = {
+  accountId: string; code: string; name: string; f101Code: string | null;
+  level: number; isGroup: boolean;
+  saldoAnterior: Decimal; debit: Decimal; credit: Decimal;
+  deudor: Decimal; acreedor: Decimal;
+};
+
+export async function getTrialBalanceReport(
+  tenantId: string,
+  filters: EnhancedReportFilters & { includeZeros?: boolean },
+): Promise<{ rows: TrialBalanceReportRow[]; totals: { saldoAnterior: Decimal; debit: Decimal; credit: Decimal; deudor: Decimal; acreedor: Decimal } }> {
+  const prisma = getPrismaClient();
+  const accounts = await prisma.accountingAccount.findMany({
+    where: { tenantId, planId: filters.planId, active: true },
+    orderBy: { code: "asc" },
+  });
+
+  const leafIds = accounts.filter(a => !a.isGroup).map(a => a.id);
+  const z5 = { saldoAnterior: new Decimal(0), debit: new Decimal(0), credit: new Decimal(0), deudor: new Decimal(0), acreedor: new Decimal(0) };
+  if (leafIds.length === 0) return { rows: [], totals: z5 };
+
+  const lw: Record<string, unknown> = {
+    tenantId, accountId: { in: leafIds },
+    ...(filters.projectId ? { projectId: filters.projectId } : {}),
+    ...(filters.costCenterId ? { costCenterId: filters.costCenterId } : {}),
+  };
+  const ew = { tenantId, status: { in: ["POSTED", "REVERSED"] as const } };
+
+  const [prevLines, periodLines] = await Promise.all([
+    prisma.accountingJournalLine.groupBy({
+      by: ["accountId"],
+      where: { ...lw, entry: { ...ew, date: { lt: filters.dateFrom } } } as never,
+      _sum: { debit: true, credit: true },
+    }),
+    prisma.accountingJournalLine.groupBy({
+      by: ["accountId"],
+      where: { ...lw, entry: { ...ew, date: { gte: filters.dateFrom, lte: filters.dateTo } } } as never,
+      _sum: { debit: true, credit: true },
+    }),
+  ]);
+
+  const prevMap = new Map(prevLines.map(l => [l.accountId, { d: l._sum.debit ?? new Decimal(0), c: l._sum.credit ?? new Decimal(0) }]));
+  const perMap = new Map(periodLines.map(l => [l.accountId, { d: l._sum.debit ?? new Decimal(0), c: l._sum.credit ?? new Decimal(0) }]));
+
+  const leafVals = new Map<string, Decimal[]>();
+  for (const id of leafIds) {
+    const prev = prevMap.get(id);
+    const per = perMap.get(id);
+    const sa = (prev?.d ?? new Decimal(0)).minus(prev?.c ?? new Decimal(0));
+    const db = per?.d ?? new Decimal(0);
+    const cr = per?.c ?? new Decimal(0);
+    const sf = sa.plus(db).minus(cr);
+    leafVals.set(id, [sa, db, cr, sf.greaterThan(0) ? sf : new Decimal(0), sf.lessThan(0) ? sf.abs() : new Decimal(0)]);
+  }
+
+  const agg = aggregateTree(accounts, leafVals, 5);
+  const keepSet = filters.includeZeros ? new Set(accounts.map(a => a.id)) : keepNonZero(accounts, agg);
+
+  const rows: TrialBalanceReportRow[] = [];
+  let tsa = new Decimal(0), tdb = new Decimal(0), tcr = new Decimal(0), tdr = new Decimal(0), tac = new Decimal(0);
+
+  for (const acc of accounts) {
+    if (!keepSet.has(acc.id)) continue;
+    const v = agg.get(acc.id)!;
+    rows.push({
+      accountId: acc.id, code: acc.code, name: acc.name, f101Code: acc.f101Code,
+      level: acc.level, isGroup: acc.isGroup,
+      saldoAnterior: v[0], debit: v[1], credit: v[2], deudor: v[3], acreedor: v[4],
+    });
+    if (!acc.parentId || !accounts.find(a => a.id === acc.parentId)) {
+      tsa = tsa.plus(v[0]); tdb = tdb.plus(v[1]); tcr = tcr.plus(v[2]); tdr = tdr.plus(v[3]); tac = tac.plus(v[4]);
+    }
+  }
+  return { rows, totals: { saldoAnterior: tsa, debit: tdb, credit: tcr, deudor: tdr, acreedor: tac } };
+}
+
+// ─── Income Statement Report ────────────────────────────────────────
+
+export type IncomeStatementReportRow = {
+  accountId: string; code: string; name: string; f101Code: string | null;
+  level: number; isGroup: boolean; rootType: string; balance: Decimal;
+};
+
+export async function getIncomeStatementReport(
+  tenantId: string,
+  filters: EnhancedReportFilters,
+): Promise<{ rows: IncomeStatementReportRow[]; totalIncome: Decimal; totalExpenses: Decimal; netResult: Decimal }> {
+  const prisma = getPrismaClient();
+  const accounts = await prisma.accountingAccount.findMany({
+    where: { tenantId, planId: filters.planId, rootType: { in: ["INCOME", "COST_EXPENSE"] }, active: true },
+    orderBy: { code: "asc" },
+  });
+
+  const leafIds = accounts.filter(a => !a.isGroup).map(a => a.id);
+  if (leafIds.length === 0) return { rows: [], totalIncome: new Decimal(0), totalExpenses: new Decimal(0), netResult: new Decimal(0) };
+
+  const accById = new Map(accounts.map(a => [a.id, a]));
+  const lw: Record<string, unknown> = {
+    tenantId, accountId: { in: leafIds },
+    ...(filters.projectId ? { projectId: filters.projectId } : {}),
+    ...(filters.costCenterId ? { costCenterId: filters.costCenterId } : {}),
+  };
+
+  const lines = await prisma.accountingJournalLine.groupBy({
+    by: ["accountId"],
+    where: {
+      ...lw,
+      entry: {
+        tenantId, status: { in: ["POSTED", "REVERSED"] },
+        sourceType: { not: "CLOSING" },
+        NOT: { reversalOf: { is: { sourceType: "CLOSING" } } },
+        date: { gte: filters.dateFrom, lte: filters.dateTo },
+      },
+    } as never,
+    _sum: { debit: true, credit: true },
+  });
+
+  const leafVals = new Map<string, Decimal[]>();
+  for (const l of lines) {
+    const acc = accById.get(l.accountId);
+    if (!acc) continue;
+    const d = l._sum.debit ?? new Decimal(0);
+    const c = l._sum.credit ?? new Decimal(0);
+    leafVals.set(l.accountId, [acc.rootType === "INCOME" ? c.minus(d) : d.minus(c)]);
+  }
+
+  const agg = aggregateTree(accounts, leafVals, 1);
+  const keepSet = keepNonZero(accounts, agg);
+
+  const rows: IncomeStatementReportRow[] = [];
+  let totalIncome = new Decimal(0);
+  let totalExpenses = new Decimal(0);
+
+  for (const acc of accounts) {
+    if (!keepSet.has(acc.id)) continue;
+    const v = agg.get(acc.id)!;
+    rows.push({
+      accountId: acc.id, code: acc.code, name: acc.name, f101Code: acc.f101Code,
+      level: acc.level, isGroup: acc.isGroup, rootType: acc.rootType, balance: v[0],
+    });
+    if (acc.level === 1) {
+      if (acc.rootType === "INCOME") totalIncome = totalIncome.plus(v[0]);
+      else totalExpenses = totalExpenses.plus(v[0]);
+    }
+  }
+  return { rows, totalIncome, totalExpenses, netResult: totalIncome.minus(totalExpenses) };
+}
+
+// ─── Balance Sheet Report ───────────────────────────────────────────
+
+export type BalanceSheetReportRow = {
+  accountId: string; code: string; name: string; f101Code: string | null;
+  level: number; isGroup: boolean; rootType: string; balance: Decimal;
+};
+
+export async function getBalanceSheetReport(
+  tenantId: string,
+  filters: Omit<EnhancedReportFilters, "dateFrom">,
+): Promise<{
+  rows: BalanceSheetReportRow[];
+  totalAssets: Decimal; totalLiabilities: Decimal; totalEquity: Decimal;
+  totalLiabilitiesEquity: Decimal; difference: Decimal;
+}> {
+  const prisma = getPrismaClient();
+  const accounts = await prisma.accountingAccount.findMany({
+    where: { tenantId, planId: filters.planId, rootType: { in: ["ASSET", "LIABILITY", "EQUITY"] }, active: true },
+    orderBy: { code: "asc" },
+  });
+
+  const leafIds = accounts.filter(a => !a.isGroup).map(a => a.id);
+  const accById = new Map(accounts.map(a => [a.id, a]));
+  const lw: Record<string, unknown> = {
+    tenantId, accountId: { in: leafIds },
+    ...(filters.projectId ? { projectId: filters.projectId } : {}),
+    ...(filters.costCenterId ? { costCenterId: filters.costCenterId } : {}),
+  };
+
+  const lines = await prisma.accountingJournalLine.groupBy({
+    by: ["accountId"],
+    where: {
+      ...lw,
+      entry: { tenantId, status: { in: ["POSTED", "REVERSED"] }, date: { lte: filters.dateTo } },
+    } as never,
+    _sum: { debit: true, credit: true },
+  });
+
+  const leafVals = new Map<string, Decimal[]>();
+  for (const l of lines) {
+    const acc = accById.get(l.accountId);
+    if (!acc) continue;
+    const d = l._sum.debit ?? new Decimal(0);
+    const c = l._sum.credit ?? new Decimal(0);
+    leafVals.set(l.accountId, [acc.rootType === "ASSET" ? d.minus(c) : c.minus(d)]);
+  }
+
+  const agg = aggregateTree(accounts, leafVals, 1);
+  const unclosed = await getUnclosedResult(tenantId, filters.planId, filters.dateTo);
+  const keepSet = keepNonZero(accounts, agg);
+
+  const rows: BalanceSheetReportRow[] = [];
+  let totalAssets = new Decimal(0);
+  let totalLiabilities = new Decimal(0);
+  let totalEquity = new Decimal(0);
+
+  for (const acc of accounts) {
+    if (!keepSet.has(acc.id)) continue;
+    const v = agg.get(acc.id)!;
+    rows.push({
+      accountId: acc.id, code: acc.code, name: acc.name, f101Code: acc.f101Code,
+      level: acc.level, isGroup: acc.isGroup, rootType: acc.rootType, balance: v[0],
+    });
+    if (acc.level === 1) {
+      if (acc.rootType === "ASSET") totalAssets = totalAssets.plus(v[0]);
+      else if (acc.rootType === "LIABILITY") totalLiabilities = totalLiabilities.plus(v[0]);
+      else totalEquity = totalEquity.plus(v[0]);
+    }
+  }
+
+  if (!unclosed.isZero()) {
+    rows.push({
+      accountId: "unclosed-result", code: "RESULTADO", name: "Resultado del ejercicio",
+      f101Code: null, level: 1, isGroup: false, rootType: "EQUITY", balance: unclosed,
+    });
+    totalEquity = totalEquity.plus(unclosed);
+  }
+
+  const totalLP = totalLiabilities.plus(totalEquity);
+  return { rows, totalAssets, totalLiabilities, totalEquity, totalLiabilitiesEquity: totalLP, difference: totalAssets.minus(totalLP) };
+}
+
 export async function getEquityChangesStatement(
   tenantId: string,
   filter: ReportFilter,

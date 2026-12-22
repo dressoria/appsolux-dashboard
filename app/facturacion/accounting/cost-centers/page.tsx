@@ -20,8 +20,14 @@ export default async function CostCentersPage() {
         <div>
           <p className="text-sm text-muted-foreground">Contabilidad</p>
           <h1 className="text-3xl font-semibold tracking-tight">Centros de costo</h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Gestiona centros de costo y proyectos para clasificar movimientos contables.
+          </p>
         </div>
-        <CostCentersClient canWrite={canWrite} initialCenters={JSON.parse(JSON.stringify(centers))} />
+        <CostCentersClient
+          canWrite={canWrite}
+          initialCenters={JSON.parse(JSON.stringify(centers))}
+        />
       </div>
     </DashboardShell>
   );

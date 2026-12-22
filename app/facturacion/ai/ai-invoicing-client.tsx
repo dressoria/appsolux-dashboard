@@ -5,7 +5,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Sparkles, Search, RefreshCw, Trash2, Save, FileText,
   Receipt, Plus, X, Eraser, Check, AlertTriangle,
-  Package, DollarSign, Loader2,
+  Package, DollarSign, Loader2, Settings, CheckCircle2,
+  Circle, XCircle,
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -113,6 +114,20 @@ type InvoiceResult = {
   sriDocumentId?: string;
 };
 
+type SetupChecklistItem = {
+  key: string;
+  label: string;
+  ready: boolean;
+  detail?: string;
+};
+
+type SetupState = {
+  allReady: boolean;
+  checklist: SetupChecklistItem[];
+  taxRegimeCode: string | null;
+  hasProfile: boolean;
+};
+
 // --------------- Constants ---------------
 
 const TAX_MODE_OPTIONS = [
@@ -161,9 +176,17 @@ function saveDraftText(text: string) {
 
 // --------------- Main Component ---------------
 
-export function AiInvoicingClient({ hasSriConfig }: { hasSriConfig: boolean }) {
+export function AiInvoicingClient({ hasSriConfig: initialHasSriConfig }: { hasSriConfig: boolean; sriProfileExists: boolean }) {
   const financialFetch = useFinancialRequest();
   const [activeTab, setActiveTab] = useState<"by_amount" | "by_products">("by_amount");
+  const [hasSriConfig, setHasSriConfig] = useState(initialHasSriConfig);
+
+  // Setup checklist state
+  const [setupState, setSetupState] = useState<SetupState | null>(null);
+  const [setupLoading, setSetupLoading] = useState(false);
+  const [showTaxRegimeModal, setShowTaxRegimeModal] = useState(false);
+  const [taxRegimeSaving, setTaxRegimeSaving] = useState(false);
+  const [autoSetupRunning, setAutoSetupRunning] = useState(false);
 
   // Shared state
   const [customerQuery, setCustomerQuery] = useState("");
@@ -175,6 +198,7 @@ export function AiInvoicingClient({ hasSriConfig }: { hasSriConfig: boolean }) {
   const [error, setError] = useState<string | null>(null);
   const [pendingDrafts, setPendingDrafts] = useState<Draft[]>([]);
   const [savedDrafts, setSavedDrafts] = useState<Draft[]>([]);
+  const [rejectedDrafts, setRejectedDrafts] = useState<Draft[]>([]);
   const [recentConverted, setRecentConverted] = useState<ConvertedDraft[]>([]);
   const searchTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -228,16 +252,98 @@ export function AiInvoicingClient({ hasSriConfig }: { hasSriConfig: boolean }) {
       const res = await fetch("/api/ai-invoicing/drafts");
       const data = await res.json();
       if (data.ok) {
-        const proposed = (data.drafts as Draft[]).filter((d) => d.status === "PROPOSED" || d.status === "CREATED");
-        const saved = (data.drafts as Draft[]).filter((d) => d.status === "SAVED");
+        const allDrafts = data.drafts as Draft[];
+        const proposed = allDrafts.filter((d) => d.status === "PROPOSED" || d.status === "CREATED");
+        const saved = allDrafts.filter((d) => d.status === "SAVED");
+        const rejected = allDrafts.filter((d) => d.status === "DISCARDED");
         setPendingDrafts(proposed);
         setSavedDrafts(saved);
+        setRejectedDrafts(rejected);
         if (data.recentConverted) setRecentConverted(data.recentConverted);
       }
     } catch { /* ignore */ }
   }, []);
 
   useEffect(() => { void Promise.resolve().then(loadDrafts); }, [loadDrafts]);
+
+  // Load setup checklist
+  const loadSetup = useCallback(async () => {
+    setSetupLoading(true);
+    try {
+      const res = await fetch("/api/ai-invoicing/setup");
+      const data = await res.json();
+      if (data.ok) {
+        setSetupState(data as SetupState);
+        if (data.allReady) setHasSriConfig(true);
+      }
+    } catch { /* non-blocking */ }
+    finally { setSetupLoading(false); }
+  }, []);
+
+  useEffect(() => {
+    if (!initialHasSriConfig) {
+      let cancelled = false;
+      (async () => {
+        try {
+          const res = await fetch("/api/ai-invoicing/setup");
+          const data = await res.json();
+          if (!cancelled && data.ok) {
+            setSetupState(data as SetupState);
+            if (data.allReady) setHasSriConfig(true);
+          }
+        } catch { /* non-blocking */ }
+        finally { if (!cancelled) setSetupLoading(false); }
+      })();
+      return () => { cancelled = true; };
+    }
+  }, [initialHasSriConfig]);
+
+  async function handleSetTaxRegime(code: string) {
+    setTaxRegimeSaving(true);
+    try {
+      const res = await fetch("/api/ai-invoicing/setup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "set_tax_regime", taxRegimeCode: code }),
+      });
+      const data = await res.json();
+      if (data.ok) {
+        setShowTaxRegimeModal(false);
+        await loadSetup();
+      } else {
+        setError(data.error ?? "No se pudo guardar el régimen tributario.");
+      }
+    } catch { setError("Error de conexión."); }
+    finally { setTaxRegimeSaving(false); }
+  }
+
+  async function handleAutoSetup() {
+    setAutoSetupRunning(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/ai-invoicing/setup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "auto_setup_sri" }),
+      });
+      const data = await res.json();
+      if (!data.ok) { setError(data.error ?? "No se pudo crear la configuración SRI."); return; }
+      await loadSetup();
+    } catch { setError("Error de conexión."); }
+    finally { setAutoSetupRunning(false); }
+  }
+
+  async function handleCleanRejected(draftId?: string) {
+    try {
+      const res = await fetch("/api/ai-invoicing/drafts/clean-rejected", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(draftId ? { draftId } : {}),
+      });
+      const data = await res.json();
+      if (data.ok) await loadDrafts();
+    } catch { /* ignore */ }
+  }
 
   // Load SRI config
   useEffect(() => {
@@ -699,6 +805,100 @@ export function AiInvoicingClient({ hasSriConfig }: { hasSriConfig: boolean }) {
         </p>
       </header>
 
+      {/* SETUP CHECKLIST */}
+      {!hasSriConfig && setupState && !setupState.allReady && (
+        <Card className="rounded-xl border border-amber-200 bg-amber-50/50 shadow-none">
+          <CardContent className="p-5">
+            <div className="mb-3 flex items-center gap-2">
+              <Settings className="size-5 text-amber-600" />
+              <h2 className="text-sm font-semibold text-[#172033]">
+                Completa la configuración para facturar
+              </h2>
+            </div>
+            <div className="space-y-2">
+              {setupState.checklist.map((item) => (
+                <div key={item.key} className="flex items-center gap-2">
+                  {item.ready
+                    ? <CheckCircle2 className="size-4 shrink-0 text-emerald-500" />
+                    : <Circle className="size-4 shrink-0 text-[#9CA3AF]" />}
+                  <span className={`text-sm ${item.ready ? "text-[#172033]" : "text-[#667085]"}`}>
+                    {item.label}
+                  </span>
+                  {item.detail && (
+                    <span className="text-xs text-[#9CA3AF]">— {item.detail}</span>
+                  )}
+                </div>
+              ))}
+            </div>
+            <div className="mt-4 flex flex-wrap gap-2">
+              {setupState.hasProfile && !setupState.taxRegimeCode && (
+                <Button size="sm" onClick={() => setShowTaxRegimeModal(true)}
+                  className="bg-[#1E52F1] text-white hover:bg-[#1845D1]">
+                  Seleccionar régimen tributario
+                </Button>
+              )}
+              {setupState.hasProfile && setupState.taxRegimeCode && (
+                <Button size="sm" onClick={handleAutoSetup} disabled={autoSetupRunning}
+                  className="bg-[#1E52F1] text-white hover:bg-[#1845D1]">
+                  {autoSetupRunning ? <Loader2 className="size-4 animate-spin" /> : <Settings className="size-4" />}
+                  {autoSetupRunning ? "Configurando..." : "Configurar establecimiento y secuencia"}
+                </Button>
+              )}
+              {!setupState.hasProfile && (
+                <Button size="sm" variant="outline" asChild>
+                  <a href="/facturacion/sri">Ir a configuración SRI</a>
+                </Button>
+              )}
+              <Button size="sm" variant="outline" onClick={() => void loadSetup()} disabled={setupLoading}>
+                {setupLoading ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />}
+                Verificar
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* TAX REGIME MODAL */}
+      {showTaxRegimeModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
+          <Card className="w-full max-w-md rounded-xl border border-[#E4E9F0] bg-white shadow-xl">
+            <CardContent className="p-6">
+              <h3 className="mb-1 text-lg font-semibold text-[#172033]">
+                Selecciona tu régimen tributario
+              </h3>
+              <p className="mb-4 text-xs text-[#667085]">
+                Consulta tu régimen en{" "}
+                <a href="https://srienlinea.sri.gob.ec" target="_blank" rel="noopener noreferrer"
+                  className="text-[#1E52F1] underline">SRI en línea</a>
+                {" "}si no estás seguro.
+              </p>
+              <div className="space-y-2">
+                {[
+                  { code: "REGIMEN_GENERAL", label: "Régimen General", desc: "Contribuyentes obligados a llevar contabilidad o no obligados bajo régimen general." },
+                  { code: "RIMPE_EMPRENDEDOR", label: "RIMPE Emprendedor", desc: "Emprendedores con ingresos brutos anuales de hasta $300.000." },
+                  { code: "RIMPE_NEGOCIO_POPULAR", label: "RIMPE Negocio Popular", desc: "Negocios populares con ingresos brutos anuales de hasta $20.000." },
+                ].map((opt) => (
+                  <button key={opt.code} onClick={() => handleSetTaxRegime(opt.code)}
+                    disabled={taxRegimeSaving}
+                    className="w-full rounded-lg border border-[#E4E9F0] p-3 text-left transition-colors hover:border-[#1E52F1] hover:bg-[#F7FAFF]">
+                    <span className="block text-sm font-medium text-[#172033]">{opt.label}</span>
+                    <span className="block text-xs text-[#667085]">{opt.desc}</span>
+                  </button>
+                ))}
+              </div>
+              {taxRegimeSaving && (
+                <div className="mt-3 flex items-center gap-2 text-xs text-[#667085]">
+                  <Loader2 className="size-3 animate-spin" /> Guardando...
+                </div>
+              )}
+              <Button variant="outline" size="sm" className="mt-4" onClick={() => setShowTaxRegimeModal(false)}>
+                Cancelar
+              </Button>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
       {/* TAB BAR */}
       <div className="flex gap-1 rounded-lg border border-[#E4E9F0] bg-[#F9FAFB] p-1">
         <button
@@ -1138,6 +1338,50 @@ export function AiInvoicingClient({ hasSriConfig }: { hasSriConfig: boolean }) {
                       <RefreshCw className="size-3" /> Reintentar SRI
                     </Button>
                   )}
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* REJECTED / ERROR DRAFTS */}
+      {rejectedDrafts.length > 0 && (
+        <section className="space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-lg font-semibold text-[#172033]">Descartadas</h2>
+            <Button size="sm" variant="outline" onClick={() => handleCleanRejected()}
+              className="text-red-600 hover:bg-red-50 hover:text-red-700">
+              <Trash2 className="size-4" /> Limpiar descartadas
+            </Button>
+          </div>
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            {rejectedDrafts.map((draft) => (
+              <Card key={draft.id} className="rounded-xl border border-red-200 bg-white shadow-none">
+                <CardContent className="p-4">
+                  <div className="mb-2 flex items-center justify-between">
+                    <div>
+                      <span className="text-sm font-semibold text-[#172033]">
+                        {draft.customer?.name ?? "Sin cliente"}
+                      </span>
+                      <span className="ml-2 text-xs text-[#667085]">
+                        {formatMoney(draft.requestedAmount)}
+                      </span>
+                    </div>
+                    <span className="flex items-center gap-1 rounded-full bg-red-50 px-2 py-0.5 text-xs font-medium text-red-700">
+                      <XCircle className="size-3" />
+                      Descartado
+                    </span>
+                  </div>
+                  <p className="text-xs text-[#667085]">
+                    {new Date(draft.createdAt).toLocaleString("es-EC", { dateStyle: "short", timeStyle: "short" })}
+                  </p>
+                  <div className="mt-3 flex gap-2">
+                    <Button size="sm" variant="outline" onClick={() => handleCleanRejected(draft.id)}
+                      className="text-red-600 hover:bg-red-50 hover:text-red-700">
+                      <Trash2 className="size-4" /> Eliminar del historial
+                    </Button>
+                  </div>
                 </CardContent>
               </Card>
             ))}

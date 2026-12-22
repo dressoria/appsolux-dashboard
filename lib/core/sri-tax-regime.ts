@@ -61,7 +61,7 @@ export function resolveSriTaxRegime(input: {
 }
 
 export const UNKNOWN_SRI_TAX_REGIME_MESSAGE =
-  "No pudimos determinar automáticamente el régimen tributario de esta empresa. Actualiza los datos SRI e intenta nuevamente.";
+  "No pudimos determinar el régimen tributario. Selecciónalo manualmente en Facturación con IA o en la configuración SRI.";
 
 export function requireSriTaxRegime(input: Parameters<typeof resolveSriTaxRegime>[0]) {
   const resolved = resolveSriTaxRegime(input);

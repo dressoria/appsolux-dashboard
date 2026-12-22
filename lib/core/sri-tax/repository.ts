@@ -22,7 +22,7 @@ export async function loadTaxSnapshot(
   ] = await Promise.all([
     db.sriTaxpayerProfile.findUnique({
       where: { tenantId },
-      select: { ruc: true, legalName: true, taxRegimeCode: true },
+      select: { ruc: true, legalName: true, dirMatriz: true, taxRegimeCode: true },
     }),
     db.sriDocument.findMany({
       where: { tenantId, issuedAt: date, environment: "PRODUCTION" },
@@ -52,6 +52,7 @@ export async function loadTaxSnapshot(
             identificationType: true,
           },
         },
+        accountingCategory: { select: { name: true } },
       },
       orderBy: [{ issueDate: "asc" }, { id: "asc" }],
     }),
@@ -115,12 +116,25 @@ export async function loadTaxSnapshot(
     deductibility: null,
     fiscalClassification: null,
     relatedDocument: null,
+    categoryName: null,
+    sustentoTributario: null,
+    sriPaymentCode: d.sriPaymentCode,
+    subtotal0: money(
+      sum(d.lines.filter((l) => l.taxRate.eq(0)).map((l) => l.subtotal)),
+    ),
+    subtotalGravado: money(
+      sum(d.lines.filter((l) => l.taxRate.gt(0)).map((l) => l.subtotal)),
+    ),
+    subtotalNoTax: "0.00",
+    subtotalExempt: "0.00",
+    ice: "0.00",
     withholding: d.withholdingLines.map((l) => ({
       type: l.taxType,
       code: l.code,
       base: money(l.taxBase),
       rate: l.percentage.toString(),
       amount: money(l.retainedAmount),
+      description: l.withholdingCode?.description ?? null,
       purchaseNumber: l.purchaseDocumentNumber,
       catalogValid:
         !!l.withholdingCode &&
@@ -171,6 +185,14 @@ export async function loadTaxSnapshot(
       deductibility: d.deductibilityStatus,
       fiscalClassification: null,
       relatedDocument: null,
+      categoryName: d.accountingCategory?.name ?? null,
+      sustentoTributario: d.taxSupportCode,
+      sriPaymentCode: d.sriPaymentCode ?? d.paymentMethod,
+      subtotal0: money(d.subtotal0),
+      subtotalGravado: money(d.subtotal15),
+      subtotalNoTax: money(d.subtotalNoTax),
+      subtotalExempt: money(d.subtotalExempt),
+      ice: money(d.iceTotal),
       withholding: [],
       href: `/facturacion/purchases/documents/${d.id}`,
     });
@@ -181,6 +203,7 @@ export async function loadTaxSnapshot(
       ? {
           ruc: profile.ruc,
           legalName: profile.legalName,
+          address: profile.dirMatriz ?? null,
           regime: profile.taxRegimeCode,
         }
       : null,

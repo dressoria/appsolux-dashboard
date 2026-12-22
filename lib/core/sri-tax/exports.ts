@@ -1,30 +1,106 @@
 import "@/lib/security/server-only";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import ExcelJS from "exceljs";
-import type { AtsPeriodData } from "./ats-data";
-import { buildAtsSummary, TAX_REPORT_FOOTER } from "./ats-summary";
+import { TAX_REPORT_FOOTER } from "./ats-summary";
+import type { TalonResumen } from "./ats-talon-data";
 import type { Iva104Report } from "./iva-104-report";
 
 const shown = (value: string | null) => value ?? "No disponible";
-export function atsSummaryLines(data: AtsPeriodData) {
-  const report = buildAtsSummary(data);
-  return [
+
+function padCol(label: string, value: string, width = 20) {
+  return `${label.padEnd(width)} ${value}`;
+}
+
+export function talonSummaryLines(t: TalonResumen) {
+  const lines: string[] = [
     "Facturom — Talón resumen ATS",
-    report.company?.legalName ?? "Empresa por completar",
-    `RUC: ${report.company?.ruc ?? "Por completar"}`,
-    `Período: ${report.period.label} · ${report.period.frequency === "MONTHLY" ? "Mensual" : "Semestral"}`,
-    `Ventas: ${report.totals.sales.count} registros | Base ${report.totals.sales.base} | IVA ${report.totals.sales.iva}`,
-    `Compras: ${report.totals.purchases.count} registros | Base ${report.totals.purchases.base} | IVA ${report.totals.purchases.iva}`,
-    `Retenciones emitidas: ${report.totals.withholdings.count} registros | Valor ${shown(report.totals.withholdings.amount)}`,
-    `Documentos cancelados registrados (aplicabilidad ATS por verificar): ${report.totals.cancelled.count}`,
-    `Validación interna: ${report.validation.domainStatus}`,
-    `XML: ${report.validation.xmlStatus}`,
-    `XSD: ${report.validation.xsdStatus}`,
-    ...report.validation.issues.map(
-      (i) => `${i.severity} ${i.code}: ${i.description}`,
-    ),
-    TAX_REPORT_FOOTER,
+    "",
+    t.company?.legalName ?? "Empresa por completar",
+    `RUC: ${t.company?.ruc ?? "Por completar"}`,
+    `Dirección: ${shown(t.company?.address ?? null)}`,
+    `Período: ${t.period.label} · ${t.period.frequency === "MONTHLY" ? "Mensual" : "Semestral"}`,
+    "",
+    "═══ VENTAS ═══",
+    "Resumen de ventas y otras operaciones",
+    padCol("Descripción", "Bruto          Neto           Impuesto"),
   ];
+  for (const r of t.ventas.resumen)
+    lines.push(
+      `${r.isTotal ? ">> " : "   "}${padCol(
+        `${r.description} ${r.casilleros ? `[${r.casilleros}]` : ""}`,
+        `${r.bruto.padStart(14)} ${r.neto.padStart(14)} ${r.impuesto.padStart(14)}`,
+        50,
+      )}`,
+    );
+  lines.push(
+    `Comprobantes emitidos: ${t.ventas.emitidos}  |  Anulados: ${t.ventas.anulados}  |  Pendientes: ${t.ventas.pendientes}`,
+  );
+  if (t.ventas.retencionesIva.length) {
+    lines.push("", "Retenciones de IVA (emitidas)");
+    for (const r of t.ventas.retencionesIva)
+      lines.push(`   ${r.porcentaje.padEnd(10)} Base: ${r.base}  Retenido: ${r.retenido}`);
+  }
+  if (t.ventas.retencionesFuente.length) {
+    lines.push("", "Retenciones en la fuente (informativa)");
+    for (const r of t.ventas.retencionesFuente)
+      lines.push(`   ${r.codigo.padEnd(8)} ${r.descripcion.padEnd(40)} Base: ${r.baseImponible}  Retenido: ${r.valorRetenido}`);
+  }
+  if (t.ventas.sinDatosRetenciones)
+    lines.push("   Retenciones recibidas: consulte SRI en línea.");
+
+  lines.push("", "═══ COMPRAS ═══", "Resumen de adquisiciones y pagos del período");
+  lines.push(padCol("Descripción", "Bruto          Neto           Impuesto"));
+  for (const r of t.compras.resumen)
+    lines.push(
+      `${r.isTotal ? ">> " : "   "}${padCol(
+        `${r.description} ${r.casilleros ? `[${r.casilleros}]` : ""}`,
+        `${r.bruto.padStart(14)} ${r.neto.padStart(14)} ${r.impuesto.padStart(14)}`,
+        50,
+      )}`,
+    );
+  lines.push(
+    `Comprobantes recibidos: ${t.compras.recibidos}  |  Notas de crédito: ${t.compras.notasCredito}`,
+  );
+  if (t.compras.retencionesIva.length) {
+    lines.push("", "Retenciones de IVA emitidas");
+    for (const r of t.compras.retencionesIva)
+      lines.push(`   ${r.porcentaje.padEnd(10)} Base: ${r.base}  Retenido: ${r.retenido}`);
+  }
+
+  lines.push("", "═══ RETENCIÓN EN LA FUENTE ═══");
+  if (t.retencionesFuente.rows.length) {
+    lines.push(padCol("Código   Descripción", "Base imponible  Valor retenido", 50));
+    for (const r of t.retencionesFuente.rows)
+      lines.push(`   ${r.codigo.padEnd(8)} ${r.descripcion.padEnd(40)} ${r.baseImponible.padStart(14)} ${r.valorRetenido.padStart(14)}`);
+    lines.push(`>> Total${" ".repeat(42)} ${t.retencionesFuente.totalBase.padStart(14)} ${t.retencionesFuente.totalRetenido.padStart(14)}`);
+  } else lines.push("   Sin retenciones en la fuente registradas en el período.");
+
+  lines.push("", "═══ GASTOS RESUMEN ═══");
+  const rCols = t.gastosResumen.rateColumns.map((r) => `${r}%`);
+  const header = `${"Cuenta".padEnd(25)} ${rCols.map((c) => c.padStart(12)).join("")}${"No obj.".padStart(12)}${"Exento".padStart(12)}${"IVA".padStart(12)}${"Total".padStart(14)}`;
+  lines.push(header);
+  for (const row of t.gastosResumen.rows) {
+    const vals = t.gastosResumen.rateColumns
+      .map((r) => (row.byRate[r] ?? "0.00").padStart(12))
+      .join("");
+    lines.push(
+      `${row.cuenta.padEnd(25)} ${vals}${row.noObjeto.padStart(12)}${row.exento.padStart(12)}${row.iva.padStart(12)}${row.total.padStart(14)}`,
+    );
+  }
+  const tot = t.gastosResumen.totals;
+  const totVals = t.gastosResumen.rateColumns
+    .map((r) => (tot.byRate[r] ?? "0.00").padStart(12))
+    .join("");
+  lines.push(
+    `>> ${"Total".padEnd(22)} ${totVals}${tot.noObjeto.padStart(12)}${tot.exento.padStart(12)}${tot.iva.padStart(12)}${tot.total.padStart(14)}`,
+  );
+
+  lines.push(
+    "",
+    `Validación: ${t.domainStatus} | XML: ${t.xmlStatus} | XSD: ${t.xsdStatus}`,
+    TAX_REPORT_FOOTER,
+  );
+  return lines;
 }
 
 export function ivaReportLines(report: Iva104Report) {

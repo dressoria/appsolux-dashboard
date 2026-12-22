@@ -4,7 +4,6 @@ import { requireDashboardSession } from "@/lib/core/require-dashboard-session";
 import { getEcuadorSriDateParts } from "@/lib/core/sri-ecuador-date";
 import { SRI_TAX_NAVIGATION } from "@/config/sri-tax-navigation";
 import { TaxCenterClient, type TaxView } from "./tax-center-client";
-import { TaxNavigation } from "./tax-navigation";
 import styles from "./sri-center.module.css";
 
 export async function TaxPage({ view }: { view: TaxView }) {
@@ -35,7 +34,6 @@ export async function TaxPage({ view }: { view: TaxView }) {
             Configuración → SRI
           </Link>
         </div>
-        <TaxNavigation activeHref={`/facturacion/sri${view === "summary" ? "" : view === "ats-summary" ? "/ats/summary" : `/${view}`}`} />
         <TaxCenterClient
           view={view}
           initialYear={Number(today.year)}

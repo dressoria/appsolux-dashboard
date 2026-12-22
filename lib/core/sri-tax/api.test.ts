@@ -162,7 +162,7 @@ test("ATS XML uses only the authorized profile RUC even when the browser supplie
     ...services,
     loadTaxSnapshot: async (tenantId) => {
       assert.equal(tenantId, "tenant-a");
-      return { ...snapshot, profile: { ruc: "1790016919001", legalName: "Empresa autorizada de prueba", regime: null } };
+      return { ...snapshot, profile: { ruc: "1790016919001", legalName: "Empresa autorizada de prueba", address: null, regime: null } };
     },
   });
   assert.equal(response.status, 200);
@@ -175,7 +175,7 @@ test("ATS controller blocks direct XML download when XSD validation is pending o
   for (const status of ["XSD_VALIDATION_PENDING", "XSD_VALIDATION_ERROR"] as const) {
     const response = await handleTaxRequest(new NextRequest("http://localhost/api/sri-tax/ats/xml?year=2025&month=9"), "ats-xml", {
       ...services,
-      loadTaxSnapshot: async () => ({ ...snapshot, profile: { ruc: "1790016919001", legalName: "Empresa de prueba", regime: null } }),
+      loadTaxSnapshot: async () => ({ ...snapshot, profile: { ruc: "1790016919001", legalName: "Empresa de prueba", address: null, regime: null } }),
       validateAtsXsd: async () => ({ status, detail: "Resultado simulado del validador local." }),
     });
     assert.equal(response.status, 422);

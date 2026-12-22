@@ -38,12 +38,19 @@ export async function POST(req: NextRequest) {
   }
 
   const body = await req.json();
-  const { code, name, description, type, parentId } = body;
+  const { code, name, description, type, parentId, active } = body;
 
-  if (!code || !name) {
-    return NextResponse.json({ error: "Campos obligatorios: code, name." }, { status: 400 });
+  if (!code?.trim() || !name?.trim()) {
+    return NextResponse.json({ error: "Campos obligatorios: código y nombre." }, { status: 400 });
   }
 
-  const center = await createCostCenter(tenant.id, { code, name, description, type, parentId });
-  return NextResponse.json(center);
+  try {
+    const center = await createCostCenter(tenant.id, {
+      code: code.trim(), name: name.trim(), description, type, parentId, active,
+    });
+    return NextResponse.json(center, { status: 201 });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Error al crear centro.";
+    return NextResponse.json({ error: message }, { status: 400 });
+  }
 }

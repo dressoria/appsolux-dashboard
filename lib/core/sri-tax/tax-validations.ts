@@ -134,9 +134,9 @@ export function validateTaxSnapshot(data: TaxSnapshot): TaxIssue[] {
     )
       add(
         "FISCAL_CLASSIFICATION_MISSING",
-        "WARNING",
-        "Operación por clasificar para el reporte IVA.",
-        "Revise su clasificación fiscal en Reporte IVA 104.",
+        "INFO",
+        "Operación sin clasificación fiscal explícita; se usa el mapeo automático por tasas para el ATS.",
+        "Para mayor precisión en el IVA 104, clasifique la operación manualmente.",
         d,
       );
     if (d.type === "CREDIT_NOTE" && !d.relatedDocument)
@@ -317,9 +317,9 @@ export function validateTaxSnapshot(data: TaxSnapshot): TaxIssue[] {
     );
   add(
     "RECEIVED_WITHHOLDINGS_UNAVAILABLE",
-    "WARNING",
-    "Pueden existir retenciones recibidas aún no registradas. El modelo actual no permite determinar su IVA retenido.",
-    "Contraste las retenciones recibidas con SRI.",
+    "INFO",
+    "Retenciones recibidas de terceros no se incluyen automáticamente. Use SRI en línea para contrastar.",
+    "Verifique retenciones recibidas desde el portal SRI.",
   );
   return issues;
 }

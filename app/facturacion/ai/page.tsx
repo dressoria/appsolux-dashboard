@@ -25,7 +25,10 @@ export default async function AiInvoicingPage() {
       mainClassName="px-4 py-5 sm:px-6 sm:py-6"
       contentClassName="mx-auto max-w-5xl"
     >
-      <AiInvoicingClient hasSriConfig={hasSriConfig} />
+      <AiInvoicingClient
+        hasSriConfig={hasSriConfig}
+        sriProfileExists={sriStatus.hasProfile}
+      />
     </DashboardShell>
   );
 }

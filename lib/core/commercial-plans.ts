@@ -79,6 +79,7 @@ export function getDefaultFeaturesForPlan(plan: CommercialPlan): TenantFeatureMa
         "kardex",
         "advanced_reports",
         "purchase_sri_sync",
+        "ai_invoicing",
       ]);
     case "ADVANCED":
       return buildFeatureMap([
@@ -96,6 +97,7 @@ export function getDefaultFeaturesForPlan(plan: CommercialPlan): TenantFeatureMa
         "advanced_reports",
         "shared_erp",
         "purchase_sri_sync",
+        "ai_invoicing",
       ]);
     case "ENTERPRISE":
       return buildFeatureMap([
@@ -129,6 +131,7 @@ export function getDefaultFeaturesForPlan(plan: CommercialPlan): TenantFeatureMa
         "reports_basic",
         "sri_invoicing",
         "sri_configuration",
+        "ai_invoicing",
       ]);
   }
 }

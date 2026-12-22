@@ -188,12 +188,23 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
       data: { status: "PROPOSED" },
     });
 
+    const rawMessage = error instanceof Error ? error.message : "";
+    const userMessage = sanitizeErrorMessage(rawMessage);
+
     return NextResponse.json(
-      {
-        ok: false,
-        error: error instanceof Error ? error.message : "Error al crear la venta.",
-      },
+      { ok: false, error: userMessage },
       { status: 500 },
     );
   }
+}
+
+function sanitizeErrorMessage(message: string): string {
+  if (!message) return "No se pudo crear la factura. Intenta de nuevo.";
+  if (message.includes("Prisma") || message.includes("prisma") || message.includes("UNIQUE constraint") || message.includes("foreign key")) {
+    return "No se pudo crear la factura. Intenta de nuevo.";
+  }
+  if (message.includes("ECONNREFUSED") || message.includes("ETIMEDOUT") || message.includes("fetch failed")) {
+    return "Error de conexión con el servidor. Intenta en unos segundos.";
+  }
+  return message;
 }

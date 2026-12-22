@@ -40,12 +40,17 @@ export async function POST(req: NextRequest) {
   const body = await req.json();
   const { code, name, description, costAccountId, expenseAccountId } = body;
 
-  if (!code || !name) {
-    return NextResponse.json({ error: "Campos obligatorios: code, name." }, { status: 400 });
+  if (!code?.trim() || !name?.trim()) {
+    return NextResponse.json({ error: "Campos obligatorios: código y nombre." }, { status: 400 });
   }
 
-  const concept = await createCostExpenseConcept(tenant.id, {
-    code, name, description, costAccountId, expenseAccountId,
-  });
-  return NextResponse.json(concept);
+  try {
+    const concept = await createCostExpenseConcept(tenant.id, {
+      code: code.trim(), name: name.trim(), description, costAccountId, expenseAccountId,
+    });
+    return NextResponse.json(concept, { status: 201 });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Error al crear concepto.";
+    return NextResponse.json({ error: message }, { status: 400 });
+  }
 }

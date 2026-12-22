@@ -1,0 +1,481 @@
+{
+  "date": "2026-12-16",
+  "timezone": "America/Guayaquil",
+  "branch": "master",
+  "baseline": "a27e131",
+  "regressions": [
+    {
+      "name": "phase11",
+      "code": 0,
+      "signal": null,
+      "pass": 50,
+      "fail": 0,
+      "skipped": 0,
+      "milliseconds": 216,
+      "log": "/tmp/facturom-phase12-evidence/regression-phase11.log"
+    },
+    {
+      "name": "erpnext-contract",
+      "code": 0,
+      "signal": null,
+      "pass": 1,
+      "fail": 0,
+      "skipped": 0,
+      "milliseconds": 273,
+      "log": "/tmp/facturom-phase12-evidence/regression-erpnext-contract.log"
+    },
+    {
+      "name": "phase12-existing",
+      "code": 0,
+      "signal": null,
+      "pass": 60,
+      "fail": 0,
+      "skipped": 0,
+      "milliseconds": 138,
+      "log": "/tmp/facturom-phase12-evidence/regression-phase12-existing.log"
+    },
+    {
+      "name": "customer-import",
+      "code": 0,
+      "signal": null,
+      "pass": 64,
+      "fail": 0,
+      "skipped": 0,
+      "milliseconds": 789,
+      "log": "/tmp/facturom-phase12-evidence/regression-customer-import.log"
+    },
+    {
+      "name": "customer-editor",
+      "code": 0,
+      "signal": null,
+      "pass": 12,
+      "fail": 0,
+      "skipped": 0,
+      "milliseconds": 510,
+      "log": "/tmp/facturom-phase12-evidence/regression-customer-editor.log"
+    },
+    {
+      "name": "lightweight-suppliers",
+      "code": 0,
+      "signal": null,
+      "pass": 10,
+      "fail": 0,
+      "skipped": 0,
+      "milliseconds": 406,
+      "log": "/tmp/facturom-phase12-evidence/regression-lightweight-suppliers.log"
+    },
+    {
+      "name": "inventory",
+      "code": 0,
+      "signal": null,
+      "pass": 179,
+      "fail": 0,
+      "skipped": 0,
+      "milliseconds": 1505,
+      "log": "/tmp/facturom-phase12-evidence/regression-inventory.log"
+    },
+    {
+      "name": "inventory-ui",
+      "code": 0,
+      "signal": null,
+      "pass": 3,
+      "fail": 0,
+      "skipped": 0,
+      "milliseconds": 1266,
+      "log": "/tmp/facturom-phase12-evidence/regression-inventory-ui.log"
+    },
+    {
+      "name": "proformas",
+      "code": 0,
+      "signal": null,
+      "pass": 7,
+      "fail": 0,
+      "skipped": 0,
+      "milliseconds": 903,
+      "log": "/tmp/facturom-phase12-evidence/regression-proformas.log"
+    },
+    {
+      "name": "invoice-editor-ui",
+      "code": 0,
+      "signal": null,
+      "pass": 13,
+      "fail": 0,
+      "skipped": 0,
+      "milliseconds": 473,
+      "log": "/tmp/facturom-phase12-evidence/regression-invoice-editor-ui.log"
+    },
+    {
+      "name": "purchases",
+      "code": 0,
+      "signal": null,
+      "pass": 48,
+      "fail": 0,
+      "skipped": 0,
+      "milliseconds": 548,
+      "log": "/tmp/facturom-phase12-evidence/regression-purchases.log"
+    },
+    {
+      "name": "sales-import-phase3",
+      "code": 0,
+      "signal": null,
+      "pass": 75,
+      "fail": 0,
+      "skipped": 0,
+      "milliseconds": 1123,
+      "log": "/tmp/facturom-phase12-evidence/regression-sales-import-phase3.log"
+    },
+    {
+      "name": "receipts-imports",
+      "code": 0,
+      "signal": null,
+      "pass": 26,
+      "fail": 0,
+      "skipped": 0,
+      "milliseconds": 928,
+      "log": "/tmp/facturom-phase12-evidence/regression-receipts-imports.log"
+    },
+    {
+      "name": "billing",
+      "code": 0,
+      "signal": null,
+      "pass": 55,
+      "fail": 0,
+      "skipped": 0,
+      "milliseconds": 516,
+      "log": "/tmp/facturom-phase12-evidence/regression-billing.log"
+    },
+    {
+      "name": "module-gates",
+      "code": 0,
+      "signal": null,
+      "pass": 72,
+      "fail": 0,
+      "skipped": 0,
+      "milliseconds": 1218,
+      "log": "/tmp/facturom-phase12-evidence/regression-module-gates.log"
+    },
+    {
+      "name": "treasury-closure",
+      "code": 0,
+      "signal": null,
+      "pass": 112,
+      "fail": 0,
+      "skipped": 0,
+      "milliseconds": 1486,
+      "log": "/tmp/facturom-phase12-evidence/regression-treasury-closure.log"
+    },
+    {
+      "name": "sri-regressions",
+      "code": 0,
+      "signal": null,
+      "pass": 11,
+      "fail": 0,
+      "skipped": 0,
+      "milliseconds": 840,
+      "log": "/tmp/facturom-phase12-evidence/regression-sri-regressions.log"
+    },
+    {
+      "name": "sri-sales-stability",
+      "code": 0,
+      "signal": null,
+      "pass": 13,
+      "fail": 0,
+      "skipped": 0,
+      "milliseconds": 1905,
+      "log": "/tmp/facturom-phase12-evidence/regression-sri-sales-stability.log"
+    },
+    {
+      "name": "sri-cancellation",
+      "code": 0,
+      "signal": null,
+      "pass": 28,
+      "fail": 0,
+      "skipped": 0,
+      "milliseconds": 957,
+      "log": "/tmp/facturom-phase12-evidence/regression-sri-cancellation.log"
+    },
+    {
+      "name": "sri-phase41",
+      "code": 0,
+      "signal": null,
+      "pass": 21,
+      "fail": 0,
+      "skipped": 0,
+      "milliseconds": 606,
+      "log": "/tmp/facturom-phase12-evidence/regression-sri-phase41.log"
+    },
+    {
+      "name": "sri-phase42",
+      "code": 0,
+      "signal": null,
+      "pass": 15,
+      "fail": 0,
+      "skipped": 0,
+      "milliseconds": 433,
+      "log": "/tmp/facturom-phase12-evidence/regression-sri-phase42.log"
+    },
+    {
+      "name": "sri-phase43",
+      "code": 0,
+      "signal": null,
+      "pass": 112,
+      "fail": 0,
+      "skipped": 0,
+      "milliseconds": 317,
+      "log": "/tmp/facturom-phase12-evidence/regression-sri-phase43.log"
+    },
+    {
+      "name": "sri-phase44",
+      "code": 0,
+      "signal": null,
+      "pass": 69,
+      "fail": 0,
+      "skipped": 0,
+      "milliseconds": 490,
+      "log": "/tmp/facturom-phase12-evidence/regression-sri-phase44.log"
+    },
+    {
+      "name": "sri-phase45",
+      "code": 0,
+      "signal": null,
+      "pass": 56,
+      "fail": 0,
+      "skipped": 0,
+      "milliseconds": 826,
+      "log": "/tmp/facturom-phase12-evidence/regression-sri-phase45.log"
+    },
+    {
+      "name": "sri-phase46",
+      "code": 0,
+      "signal": null,
+      "pass": 57,
+      "fail": 0,
+      "skipped": 0,
+      "milliseconds": 514,
+      "log": "/tmp/facturom-phase12-evidence/regression-sri-phase46.log"
+    },
+    {
+      "name": "sri-phase47",
+      "code": 0,
+      "signal": null,
+      "pass": 47,
+      "fail": 0,
+      "skipped": 0,
+      "milliseconds": 493,
+      "log": "/tmp/facturom-phase12-evidence/regression-sri-phase47.log"
+    },
+    {
+      "name": "legal-closure",
+      "code": 0,
+      "signal": null,
+      "pass": 101,
+      "fail": 0,
+      "skipped": 0,
+      "milliseconds": 397,
+      "log": "/tmp/facturom-phase12-evidence/regression-legal-closure.log"
+    },
+    {
+      "name": "mobile-auth",
+      "code": 0,
+      "signal": null,
+      "pass": 52,
+      "fail": 0,
+      "skipped": 0,
+      "milliseconds": 464,
+      "log": "/tmp/facturom-phase12-evidence/regression-mobile-auth.log"
+    },
+    {
+      "name": "catalog",
+      "code": 0,
+      "signal": null,
+      "pass": 22,
+      "fail": 0,
+      "skipped": 0,
+      "milliseconds": 3446,
+      "log": "/tmp/facturom-phase12-evidence/regression-catalog.log"
+    },
+    {
+      "name": "catalog-http",
+      "code": 0,
+      "signal": null,
+      "pass": 3,
+      "fail": 0,
+      "skipped": 0,
+      "milliseconds": 999,
+      "log": "/tmp/facturom-phase12-evidence/regression-catalog-http.log"
+    },
+    {
+      "name": "api",
+      "code": 0,
+      "signal": null,
+      "pass": 43,
+      "fail": 0,
+      "skipped": 0,
+      "milliseconds": 2615,
+      "log": "/tmp/facturom-phase12-evidence/regression-api.log"
+    },
+    {
+      "name": "sales-import-postgres",
+      "code": 0,
+      "signal": null,
+      "pass": 9,
+      "fail": 0,
+      "skipped": 0,
+      "milliseconds": 751,
+      "log": "/tmp/facturom-phase12-evidence/regression-sales-import-postgres.log"
+    },
+    {
+      "name": "product-imports",
+      "code": 0,
+      "signal": null,
+      "pass": 60,
+      "fail": 0,
+      "skipped": 0,
+      "milliseconds": 541,
+      "log": "/tmp/facturom-phase12-evidence/regression-product-imports.log"
+    },
+    {
+      "name": "product-import-ui",
+      "code": 0,
+      "signal": null,
+      "pass": 4,
+      "fail": 0,
+      "skipped": 0,
+      "milliseconds": 663,
+      "log": "/tmp/facturom-phase12-evidence/regression-product-import-ui.log"
+    },
+    {
+      "name": "accounting",
+      "code": 0,
+      "signal": null,
+      "pass": 179,
+      "fail": 0,
+      "skipped": 0,
+      "milliseconds": 224,
+      "log": "/tmp/facturom-phase12-evidence/regression-accounting.log"
+    }
+  ],
+  "regressionTotals": {
+    "commands": 35,
+    "passed": 1689,
+    "failed": 0,
+    "skipped": 0
+  },
+  "postgres": {
+    "exitCode": 0,
+    "tests": 17,
+    "pass": 17,
+    "fail": 0,
+    "skipped": 0,
+    "realFiles": true,
+    "realDatabase": true,
+    "businessServicesMocked": false
+  },
+  "browser": {
+    "exitCode": 0,
+    "authProvider": "current",
+    "signedRealLocalSession": true,
+    "httpIntercepted": false,
+    "result": "PASS",
+    "checks": [
+      "Catálogo autenticado y modalidades de importación visibles",
+      "Factura: creación real de servicio y adición sin recargar",
+      "POS: servicio real añadido al carrito conservando la pantalla",
+      "Soporte: empresa destino, barra persistente, importación real con stock y bloqueo financiero/SRI",
+      "Salida revoca soporte y vuelve al panel del administrador real"
+    ],
+    "errors": []
+  },
+  "migration": {
+    "exitCode": 0,
+    "result": "PASS",
+    "database": "facturom_phase12_migration_1797441383527_test",
+    "baseline": "a27e131",
+    "migration": "20261216000100_phase12_support",
+    "historicalDataPreserved": true,
+    "documentedAuthorizationConstraint": true,
+    "oneActiveSessionConstraint": true,
+    "auditTenantForeignKey": true,
+    "catalogReservationGuards": 2
+  },
+  "checks": [
+    {
+      "name": "prisma-validate",
+      "code": 0,
+      "signal": null,
+      "milliseconds": 1133,
+      "log": "/tmp/facturom-phase12-evidence/prisma-validate.log"
+    },
+    {
+      "name": "prisma-generate",
+      "code": 0,
+      "signal": null,
+      "milliseconds": 1664,
+      "log": "/tmp/facturom-phase12-evidence/prisma-generate.log"
+    },
+    {
+      "name": "lint",
+      "code": 0,
+      "signal": null,
+      "milliseconds": 7216,
+      "log": "/tmp/facturom-phase12-evidence/lint.log",
+      "files": 149
+    },
+    {
+      "name": "types",
+      "code": 0,
+      "signal": null,
+      "milliseconds": 14540,
+      "log": "/tmp/facturom-phase12-evidence/types.log"
+    },
+    {
+      "name": "build",
+      "code": 0,
+      "signal": null,
+      "milliseconds": 95884,
+      "log": "/tmp/facturom-phase12-evidence/build.log"
+    }
+  ],
+  "additionalChecks": [
+    {
+      "name": "browser script after selector refinement",
+      "exitCode": 0,
+      "log": "/tmp/facturom-phase12-evidence/browser-script-lint.log"
+    }
+  ],
+  "baselineComparison": {
+    "isolatedArchive": "git archive a27e131",
+    "api": {
+      "exitCode": 1,
+      "tests": 43,
+      "pass": 39,
+      "fail": 4,
+      "skipped": 0
+    },
+    "treasury": {
+      "exitCode": 1,
+      "tests": 112,
+      "pass": 107,
+      "fail": 5,
+      "skipped": 0
+    },
+    "currentApiAndTreasuryPass": true
+  },
+  "notExecuted": [
+    "Docker image build/runtime: CLI unavailable",
+    "Interactive remote Clerk login",
+    "Live ERPNext integration",
+    "Real SRI issuance",
+    "Production migrations/deployment/data writes"
+  ],
+  "restrictions": {
+    "commit": false,
+    "push": false,
+    "deploy": false,
+    "productionDatabaseWrites": false,
+    "publishedContractsChanged": false,
+    "plansPricesTrialChanged": false,
+    "mobileChanged": false,
+    "externalWorkersChanged": false
+  }
+}

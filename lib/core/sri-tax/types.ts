@@ -27,12 +27,21 @@ export type TaxDocument = {
   // These classifications are intentionally not inferred from rates or category names.
   fiscalClassification: string | null;
   relatedDocument: string | null;
+  categoryName: string | null;
+  sustentoTributario: string | null;
+  sriPaymentCode: string | null;
+  subtotal0: string;
+  subtotalGravado: string;
+  subtotalNoTax: string;
+  subtotalExempt: string;
+  ice: string;
   withholding: {
     type: string;
     code: string;
     base: string;
     rate: string;
     amount: string;
+    description: string | null;
     purchaseNumber: string | null;
     catalogValid: boolean;
   }[];
@@ -58,7 +67,7 @@ export type TaxInbox = {
 export type TaxSnapshot = {
   tenantId: string;
   period: TaxPeriod;
-  profile: { ruc: string; legalName: string; regime: string | null } | null;
+  profile: { ruc: string; legalName: string; address: string | null; regime: string | null } | null;
   documents: TaxDocument[];
   inbox: TaxInbox[];
   undatedCount: number;

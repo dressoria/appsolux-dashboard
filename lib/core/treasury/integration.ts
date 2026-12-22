@@ -77,19 +77,22 @@ async function paymentAccount(
 
   if (!type) throw new TreasuryError("Método no disponible para un movimiento efectivo de tesorería.");
   const explicitId = perPaymentAccountId || context.accountId;
-  const account = await tx.treasuryAccount.findFirst({
-    where: {
-      tenantId: context.actor.tenantId,
-      active: true,
-      type,
-      ...(explicitId
-        ? { id: explicitId }
-        : { defaultAccount: true }),
-    },
+  if (explicitId) {
+    const explicit = await tx.treasuryAccount.findFirst({
+      where: { tenantId: context.actor.tenantId, active: true, type, id: explicitId },
+    });
+    if (explicit) return explicit;
+  }
+  const defaultAccount = await tx.treasuryAccount.findFirst({
+    where: { tenantId: context.actor.tenantId, active: true, type, defaultAccount: true },
   });
-  if (!account)
-    throw new TreasuryError("Configure una cuenta activa compatible con el método de pago.");
-  return account;
+  if (defaultAccount) return defaultAccount;
+  const singleAccount = await tx.treasuryAccount.findFirst({
+    where: { tenantId: context.actor.tenantId, active: true, type },
+  });
+  if (singleAccount) return singleAccount;
+  throw new TreasuryError("Configure una cuenta activa compatible con el método de pago.");
+
 }
 export async function allocatePayment(
   tx: Tx,

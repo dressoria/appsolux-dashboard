@@ -9,6 +9,7 @@ export type JournalLineInput = {
   debit: string;
   credit: string;
   costCenterId?: string;
+  projectId?: string;
   counterpartyType?: string;
   counterpartyId?: string;
   reference?: string;
@@ -89,7 +90,19 @@ export async function createJournalEntry(
   return prisma.$transaction(async (tx) => {
     // Different sales can be cancelled concurrently in the same tenant.
     await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${tenantId}), hashtext('accounting-journal-number'))::text`;
-    if ((data.sourceType ?? "MANUAL") === "MANUAL") {
+
+    const sourceType = data.sourceType ?? "MANUAL";
+    const closedPeriod = await tx.accountingPeriod.findFirst({
+      where: {
+        tenantId,
+        year: data.date.getUTCFullYear(),
+        month: { in: [0, data.date.getUTCMonth() + 1] },
+        status: { in: ["CLOSED", "LOCKED"] },
+      },
+    });
+    if (closedPeriod) throw new Error("El período contable está cerrado o bloqueado.");
+
+    if (sourceType === "MANUAL") {
       const accountIds = [...new Set(data.lines.map(line => line.accountId))];
       const validAccounts = await tx.accountingAccount.count({
         where: {
@@ -104,15 +117,6 @@ export async function createJournalEntry(
       if (validAccounts !== accountIds.length) {
         throw new Error("Existen cuentas inválidas o que no pertenecen a la empresa.");
       }
-      const closedPeriod = await tx.accountingPeriod.findFirst({
-        where: {
-          tenantId,
-          year: data.date.getUTCFullYear(),
-          month: { in: [0, data.date.getUTCMonth() + 1] },
-          status: { in: ["CLOSED", "LOCKED"] },
-        },
-      });
-      if (closedPeriod) throw new Error("El período contable está cerrado.");
     }
     const number = await (async () => {
       const last = await tx.accountingJournalEntry.findFirst({
@@ -153,6 +157,7 @@ export async function createJournalEntry(
         debit: new Decimal(line.debit || "0"),
         credit: new Decimal(line.credit || "0"),
         costCenterId: line.costCenterId ?? null,
+        projectId: line.projectId ?? null,
         counterpartyType: line.counterpartyType ?? null,
         counterpartyId: line.counterpartyId ?? null,
         reference: line.reference ?? null,
@@ -296,6 +301,8 @@ export async function updateJournalDraft(
         description: line.description ?? null,
         debit: new Decimal(line.debit),
         credit: new Decimal(line.credit),
+        costCenterId: line.costCenterId ?? null,
+        projectId: line.projectId ?? null,
       };
 
       if (line.id) {
@@ -440,6 +447,7 @@ export async function reverseJournalEntry(
       debit: line.credit.toString(),
       credit: line.debit.toString(),
       costCenterId: line.costCenterId ?? undefined,
+      projectId: line.projectId ?? undefined,
       counterpartyType: line.counterpartyType ?? undefined,
       counterpartyId: line.counterpartyId ?? undefined,
       reference: line.reference ?? undefined,
@@ -496,6 +504,7 @@ export async function reverseJournalEntry(
         debit: new Decimal(line.debit || "0"),
         credit: new Decimal(line.credit || "0"),
         costCenterId: line.costCenterId ?? null,
+        projectId: line.projectId ?? null,
         counterpartyType: line.counterpartyType ?? null,
         counterpartyId: line.counterpartyId ?? null,
         reference: line.reference ?? null,
@@ -561,11 +570,15 @@ export async function getJournalEntries(
       where,
       include: {
         lines: {
-          include: { account: { select: { id: true, code: true, name: true } } },
+          include: {
+            account: { select: { id: true, code: true, name: true } },
+            costCenter: { select: { id: true, code: true, name: true, type: true } },
+            project: { select: { id: true, code: true, name: true, type: true } },
+          },
           orderBy: { createdAt: "asc" },
         },
       },
-      orderBy: { date: "desc" },
+      orderBy: [{ date: "desc" }, { number: "desc" }],
       skip: (page - 1) * pageSize,
       take: pageSize,
     }),
@@ -583,7 +596,8 @@ export async function getJournalEntryById(tenantId: string, entryId: string) {
       lines: {
         include: {
           account: { select: { id: true, code: true, name: true } },
-          costCenter: { select: { id: true, code: true, name: true } },
+          costCenter: { select: { id: true, code: true, name: true, type: true } },
+          project: { select: { id: true, code: true, name: true, type: true } },
         },
         orderBy: { createdAt: "asc" },
       },
@@ -704,6 +718,7 @@ export async function createOpeningBalanceEntry(
         debit: new Decimal(line.debit || "0"),
         credit: new Decimal(line.credit || "0"),
         costCenterId: line.costCenterId ?? null,
+        projectId: line.projectId ?? null,
         counterpartyType: line.counterpartyType ?? null,
         counterpartyId: line.counterpartyId ?? null,
         reference: line.reference ?? null,

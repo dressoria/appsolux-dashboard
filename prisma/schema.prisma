@@ -572,6 +572,7 @@ enum AccountingAccountMappingKey {
   TREASURY_BANK_FEES
   TREASURY_OTHER_INCOME
   TREASURY_OTHER_EXPENSE
+  PENDING_INVOICE_MERCHANDISE
 }
 
 enum LightweightProformaStatus {
@@ -672,8 +673,8 @@ model User {
   createdAt          DateTime   @default(now())
   updatedAt          DateTime   @updatedAt
 
-  apiKeys                              UserApiKey[] @relation("ApiKeyOwner")
-  revokedApiKeys                       UserApiKey[] @relation("ApiKeyRevoker")
+  apiKeys                              UserApiKey[]                 @relation("ApiKeyOwner")
+  revokedApiKeys                       UserApiKey[]                 @relation("ApiKeyRevoker")
   memberships                          Membership[]
   onboardingRequests                   OnboardingRequest[]
   auditLogs                            AuditLog[]
@@ -694,19 +695,19 @@ model User {
   reviewedBankTransfers                BankTransferRequest[]        @relation("ReviewedBankTransfers")
   paddleCheckoutIntents                PaddleCheckoutIntent[]       @relation("PaddleCheckoutIntents")
   legalAcceptances                     LegalAcceptance[]
-  supportSessions AdminSupportSession[] @relation("SupportAdministrator")
+  supportSessions                      AdminSupportSession[]        @relation("SupportAdministrator")
 }
 
 model Tenant {
   legalAcceptances            LegalAcceptance[]
   paddleLinks                 PaddleSubscriptionLink[]
-  id                          String       @id @default(cuid())
+  id                          String                   @id @default(cuid())
   name                        String
-  slug                        String       @unique
+  slug                        String                   @unique
   legalName                   String?
   taxIdentificationType       String?
   taxIdentificationValue      String?
-  taxIdentificationNormalized String?      @unique
+  taxIdentificationNormalized String?                  @unique
   phone                       String?
   contactEmail                String?
   province                    String?
@@ -714,10 +715,10 @@ model Tenant {
   address                     String?
   country                     String?
   currency                    String?
-  status                      TenantStatus @default(provisioning)
+  status                      TenantStatus             @default(provisioning)
   planKey                     String?
-  createdAt                   DateTime     @default(now())
-  updatedAt                   DateTime     @updatedAt
+  createdAt                   DateTime                 @default(now())
+  updatedAt                   DateTime                 @updatedAt
 
   apiKeys                       UserApiKey[]
   memberships                   Membership[]
@@ -772,6 +773,7 @@ model Tenant {
   accountingPlans               AccountingPlan[]
   accountingAccounts            AccountingAccount[]
   accountingAccountMappings     AccountingAccountMapping[]
+  taxWithholdingCodes           TaxWithholdingCode[]
   taxWithholdingAccountMappings TaxWithholdingAccountMapping[]
   accountingCostExpenseConcepts AccountingCostExpenseConcept[]
   accountingCostCenters         AccountingCostCenter[]
@@ -797,7 +799,7 @@ model Tenant {
   salesOrders                   SalesOrder[]
   salesCreditNotes              SalesCreditNote[]
   salesDebitNotes               SalesDebitNote[]
-  salesSriSyncDocumentResults    SalesSriSyncDocument[]
+  salesSriSyncDocumentResults   SalesSriSyncDocument[]
   bankTransferRequests          BankTransferRequest[]
   paddleCheckoutIntents         PaddleCheckoutIntent[]
   adminSupportSessions          AdminSupportSession[]
@@ -863,15 +865,15 @@ model BillingWebhookEvent {
   lockedAt        DateTime?
   lockToken       String?
   attemptsHistory BillingWebhookAttempt[]
-  id              String               @id @default(cuid())
+  id              String                  @id @default(cuid())
   provider        String
   externalEventId String
   eventType       String
-  status          BillingWebhookStatus @default(processing)
+  status          BillingWebhookStatus    @default(processing)
   errorMessage    String?
   processedAt     DateTime?
-  createdAt       DateTime             @default(now())
-  updatedAt       DateTime             @updatedAt
+  createdAt       DateTime                @default(now())
+  updatedAt       DateTime                @updatedAt
 
   @@unique([provider, externalEventId])
   @@index([status])
@@ -879,7 +881,7 @@ model BillingWebhookEvent {
 }
 
 model BankTransferRequest {
-  activationErrorCode String?
+  activationErrorCode     String?
   legalAcceptanceId       String?                   @unique
   legalAcceptance         LegalAcceptance?          @relation(fields: [legalAcceptanceId], references: [id], onDelete: Restrict)
   pendingInvoice          CommercialInvoicePending?
@@ -927,18 +929,18 @@ model PaddleCheckoutIntent {
   legalAcceptanceId    String?                  @unique
   legalAcceptance      LegalAcceptance?         @relation(fields: [legalAcceptanceId], references: [id], onDelete: Restrict)
   links                PaddleSubscriptionLink[]
-  id                   String          @id @default(cuid())
-  token                String          @unique
+  id                   String                   @id @default(cuid())
+  token                String                   @unique
   tenantId             String
   userId               String
   planCode             String
   billingInterval      BillingInterval
   expectedPriceId      String
-  status               String          @default("pending")
+  status               String                   @default("pending")
   paddleSubscriptionId String?
   expiresAt            DateTime
-  createdAt            DateTime        @default(now())
-  updatedAt            DateTime        @updatedAt
+  createdAt            DateTime                 @default(now())
+  updatedAt            DateTime                 @updatedAt
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   user   User   @relation("PaddleCheckoutIntents", fields: [userId], references: [id])
@@ -1437,9 +1439,9 @@ model LightweightPayment {
   reversedByUserId  String?
   reversalReason    String?
 
-  sale             LightweightSale   @relation(fields: [saleId], references: [id], onDelete: Cascade)
-  treasuryMovement TreasuryMovement?
-  refunds          SaleRefund[]
+  sale               LightweightSale     @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  treasuryMovement   TreasuryMovement?
+  refunds            SaleRefund[]
   advanceApplication AdvanceApplication? @relation("SaleAdvanceApplication")
 
   @@unique([id, saleId])
@@ -2322,19 +2324,19 @@ model PurchaseDocumentItem {
 }
 
 model PurchasePayment {
-  id                 String   @id @default(cuid())
+  id                 String    @id @default(cuid())
   purchaseDocumentId String
   method             String
-  amount             Decimal  @db.Decimal(12, 2)
-  paidAt             DateTime @default(now())
+  amount             Decimal   @db.Decimal(12, 2)
+  paidAt             DateTime  @default(now())
   notes              String?
-  createdAt          DateTime @default(now())
+  createdAt          DateTime  @default(now())
   reversedAt         DateTime?
   reversedByUserId   String?
   reversalReason     String?
 
-  purchaseDocument PurchaseDocument  @relation(fields: [purchaseDocumentId], references: [id], onDelete: Cascade)
-  treasuryMovement TreasuryMovement?
+  purchaseDocument   PurchaseDocument    @relation(fields: [purchaseDocumentId], references: [id], onDelete: Cascade)
+  treasuryMovement   TreasuryMovement?
   advanceApplication AdvanceApplication? @relation("PurchaseAdvanceApplication")
 
   @@index([purchaseDocumentId])
@@ -2415,6 +2417,7 @@ model PurchaseClassificationRule {
 
 model TaxWithholdingCode {
   id                String             @id @default(cuid())
+  tenantId          String?
   taxType           WithholdingTaxType
   code              String
   description       String
@@ -2422,16 +2425,20 @@ model TaxWithholdingCode {
   isActive          Boolean            @default(true)
   validFrom         DateTime           @default(now())
   validTo           DateTime?
+  origin            String             @default("GENERAL")
   sourceName        String?
   sourceReference   String?
   sourcePublishedAt DateTime?
   loadedAt          DateTime?
   createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @default(now()) @updatedAt
 
+  tenant           Tenant?                        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   withholdingLines SriWithholdingLine[]
   accountMappings  TaxWithholdingAccountMapping[]
 
   @@unique([taxType, code, validFrom])
+  @@index([tenantId])
   @@index([taxType])
   @@index([isActive])
 }
@@ -2739,7 +2746,7 @@ model TreasuryAccount {
   createdAt               DateTime             @default(now())
   updatedAt               DateTime             @updatedAt
   tenant                  Tenant               @relation(fields: [tenantId], references: [id], onDelete: Restrict)
-  accountingAccount       AccountingAccount? @relation(fields: [accountingAccountId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  accountingAccount       AccountingAccount?   @relation(fields: [accountingAccountId, tenantId], references: [id, tenantId], onDelete: Restrict)
   settlementBank          TreasuryAccount?     @relation("SettlementBank", fields: [settlementBankAccountId, tenantId], references: [id, tenantId], onDelete: Restrict)
   cardChannels            TreasuryAccount[]    @relation("SettlementBank")
   movements               TreasuryMovement[]
@@ -2772,7 +2779,7 @@ model CashSession {
   cashAccount           TreasuryAccount    @relation(fields: [cashAccountId, tenantId], references: [id, tenantId], onDelete: Restrict)
   cashClosing           CashClosing?       @relation(fields: [cashClosingId], references: [id], onDelete: Restrict)
   movements             TreasuryMovement[]
-  originalSaleRefunds    SaleRefund[]
+  originalSaleRefunds   SaleRefund[]
 
   @@unique([id, tenantId])
   @@index([tenantId, cashAccountId, status])
@@ -2852,8 +2859,8 @@ model TreasuryMovement {
   reversalOf         TreasuryMovement?         @relation("MovementReversal", fields: [reversalOfId, tenantId], references: [id, tenantId], onDelete: Restrict)
   reversal           TreasuryMovement?         @relation("MovementReversal")
   statementLine      BankStatementLine?
-  originalRefunds    SaleRefund[] @relation("RefundOriginalMovement")
-  saleRefund         SaleRefund? @relation("RefundMovement")
+  originalRefunds    SaleRefund[]              @relation("RefundOriginalMovement")
+  saleRefund         SaleRefund?               @relation("RefundMovement")
 
   @@unique([reversalOfId, tenantId])
   @@unique([id, tenantId])
@@ -2968,23 +2975,23 @@ model TreasuryAdvance {
 }
 
 model AdvanceApplication {
-  id              String             @id @default(cuid())
-  tenantId        String
-  advanceId       String
-  obligationId    String
-  amount          Decimal            @db.Decimal(14, 2)
-  requestKey      String
-  createdByUserId String
-  createdAt       DateTime           @default(now())
-  salePaymentId   String? @unique
-  purchasePaymentId String? @unique
-  reversedAt      DateTime?
-  reversedByUserId String?
-  reversalReason  String?
-  salePayment     LightweightPayment? @relation("SaleAdvanceApplication", fields: [salePaymentId], references: [id], onDelete: Restrict)
-  purchasePayment PurchasePayment? @relation("PurchaseAdvanceApplication", fields: [purchasePaymentId], references: [id], onDelete: Restrict)
-  advance         TreasuryAdvance    @relation(fields: [advanceId, tenantId], references: [id, tenantId], onDelete: Restrict)
-  obligation      TreasuryObligation @relation(fields: [obligationId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  id                String              @id @default(cuid())
+  tenantId          String
+  advanceId         String
+  obligationId      String
+  amount            Decimal             @db.Decimal(14, 2)
+  requestKey        String
+  createdByUserId   String
+  createdAt         DateTime            @default(now())
+  salePaymentId     String?             @unique
+  purchasePaymentId String?             @unique
+  reversedAt        DateTime?
+  reversedByUserId  String?
+  reversalReason    String?
+  salePayment       LightweightPayment? @relation("SaleAdvanceApplication", fields: [salePaymentId], references: [id], onDelete: Restrict)
+  purchasePayment   PurchasePayment?    @relation("PurchaseAdvanceApplication", fields: [purchasePaymentId], references: [id], onDelete: Restrict)
+  advance           TreasuryAdvance     @relation(fields: [advanceId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  obligation        TreasuryObligation  @relation(fields: [obligationId, tenantId], references: [id, tenantId], onDelete: Restrict)
 
   @@unique([tenantId, requestKey])
   @@index([tenantId, obligationId])
@@ -3154,7 +3161,8 @@ model AccountingCostCenter {
   tenant                Tenant                  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   parent                AccountingCostCenter?   @relation("CostCenterHierarchy", fields: [parentId], references: [id], onDelete: SetNull)
   children              AccountingCostCenter[]  @relation("CostCenterHierarchy")
-  journalLines          AccountingJournalLine[]
+  journalLines          AccountingJournalLine[] @relation("JournalLineCostCenter")
+  journalLineProjects   AccountingJournalLine[] @relation("JournalLineProject")
   purchasesByCostCenter PurchaseDocument[]      @relation("PurchaseCostCenter")
   purchasesByProject    PurchaseDocument[]      @relation("PurchaseProject")
 
@@ -3223,6 +3231,7 @@ model AccountingJournalLine {
   debit            Decimal  @default(0) @db.Decimal(14, 2)
   credit           Decimal  @default(0) @db.Decimal(14, 2)
   costCenterId     String?
+  projectId        String?
   counterpartyType String?
   counterpartyId   String?
   reference        String?
@@ -3231,7 +3240,8 @@ model AccountingJournalLine {
   tenant     Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   entry      AccountingJournalEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
   account    AccountingAccount      @relation(fields: [accountId], references: [id], onDelete: Restrict)
-  costCenter AccountingCostCenter?  @relation(fields: [costCenterId], references: [id], onDelete: SetNull)
+  costCenter AccountingCostCenter?  @relation("JournalLineCostCenter", fields: [costCenterId], references: [id], onDelete: SetNull)
+  project    AccountingCostCenter?  @relation("JournalLineProject", fields: [projectId], references: [id], onDelete: SetNull)
 
   @@index([tenantId])
   @@index([entryId])
@@ -3985,61 +3995,60 @@ model SalesIngestToken {
 }
 
 model SalesSriSyncJob {
-  id                  String                @id @default(cuid())
-  tenantId            String
-  type                SalesSriSyncJobType
-  status              SalesSriSyncJobStatus @default(QUEUED)
-  requestedByUserId   String?
-  dateFrom            DateTime?
-  dateTo              DateTime?
-  checkpointDate      DateTime?
-  totalDays           Int?
-  completedDays       Int                   @default(0)
-  currentDateLabel    String?
-  attemptCount        Int                   @default(0)
-  maxAttempts         Int                   @default(3)
-  lockedAt            DateTime?
-  lockedBy            String?
-  startedAt           DateTime?
-  finishedAt          DateTime?
-  durationMs          Int?
-  documentsFound      Int                   @default(0)
-  documentsImported   Int                   @default(0)
-  documentsSkipped    Int                   @default(0)
-  documentsRejected   Int                   @default(0)
-  counterBaseline     Json?
-  attemptHistory      Json                  @default("[]")
-  documentsFailed     Int                   @default(0)
-  errorCode           String?
-  errorMessage        String?
-  createdAt           DateTime              @default(now())
-  updatedAt           DateTime              @updatedAt
+  id                String                @id @default(cuid())
+  tenantId          String
+  type              SalesSriSyncJobType
+  status            SalesSriSyncJobStatus @default(QUEUED)
+  requestedByUserId String?
+  dateFrom          DateTime?
+  dateTo            DateTime?
+  checkpointDate    DateTime?
+  totalDays         Int?
+  completedDays     Int                   @default(0)
+  currentDateLabel  String?
+  attemptCount      Int                   @default(0)
+  maxAttempts       Int                   @default(3)
+  lockedAt          DateTime?
+  lockedBy          String?
+  startedAt         DateTime?
+  finishedAt        DateTime?
+  durationMs        Int?
+  documentsFound    Int                   @default(0)
+  documentsImported Int                   @default(0)
+  documentsSkipped  Int                   @default(0)
+  documentsRejected Int                   @default(0)
+  counterBaseline   Json?
+  attemptHistory    Json                  @default("[]")
+  documentsFailed   Int                   @default(0)
+  errorCode         String?
+  errorMessage      String?
+  createdAt         DateTime              @default(now())
+  updatedAt         DateTime              @updatedAt
 
-  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  tenant          Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  documentResults SalesSriSyncDocument[]
 
   @@unique([id, tenantId])
   @@index([tenantId])
   @@index([status])
   @@index([tenantId, status])
-  documentResults SalesSriSyncDocument[]
-
 }
 
 model SalesSriSyncDocument {
-  id          String   @id @default(cuid())
-  tenantId    String
-  jobId       String
-  accessKey   String
-  queryDate   DateTime
-  outcome     String
-  sriStatus   String?
-  reasonCode  String?
-  reason      String?
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id         String   @id @default(cuid())
+  tenantId   String
+  jobId      String
+  accessKey  String
+  queryDate  DateTime
+  outcome    String
+  sriStatus  String?
+  reasonCode String?
+  reason     String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
 
-  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  job SalesSriSyncJob @relation(fields: [jobId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  tenant Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  job    SalesSriSyncJob @relation(fields: [jobId, tenantId], references: [id, tenantId], onDelete: Cascade)
 
   @@unique([jobId, accessKey])
   @@index([tenantId, accessKey, outcome])
@@ -4048,72 +4057,76 @@ model SalesSriSyncDocument {
 
 // Integration secrets are never persisted. Full access is an explicit scope snapshot.
 model UserApiKey {
-  id String @id @default(cuid())
-  tenantId String
-  userId String
-  name String
-  keyPrefix String @unique
-  keyHash String @unique
-  scopes String[]
-  catalogVersion Int @default(1)
-  fullAccess Boolean @default(false)
-  status String @default("ACTIVE")
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  expiresAt DateTime?
-  lastUsedAt DateTime?
-  revokedAt DateTime?
-  revokedById String?
-  replacesKeyId String?
-  user User @relation("ApiKeyOwner", fields: [userId], references: [id], onDelete: Cascade)
-  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  revokedBy User? @relation("ApiKeyRevoker", fields: [revokedById], references: [id], onDelete: SetNull)
+  id                 String                 @id @default(cuid())
+  tenantId           String
+  userId             String
+  name               String
+  keyPrefix          String                 @unique
+  keyHash            String                 @unique
+  scopes             String[]
+  catalogVersion     Int                    @default(1)
+  fullAccess         Boolean                @default(false)
+  status             String                 @default("ACTIVE")
+  createdAt          DateTime               @default(now())
+  updatedAt          DateTime               @updatedAt
+  expiresAt          DateTime?
+  lastUsedAt         DateTime?
+  revokedAt          DateTime?
+  revokedById        String?
+  replacesKeyId      String?
+  user               User                   @relation("ApiKeyOwner", fields: [userId], references: [id], onDelete: Cascade)
+  tenant             Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  revokedBy          User?                  @relation("ApiKeyRevoker", fields: [revokedById], references: [id], onDelete: SetNull)
   idempotencyRecords ApiIdempotencyRecord[]
-  usage ApiRequestLog[]
-  rateWindows ApiRateWindow[]
+  usage              ApiRequestLog[]
+  rateWindows        ApiRateWindow[]
+
   @@index([tenantId, userId, createdAt])
 }
 
 // A claim is committed BEFORE business side effects; an interrupted request is
 // never automatically re-executed. COMPLETED responses can be replayed safely.
 model ApiIdempotencyRecord {
-  id String @id @default(cuid())
-  apiKeyId String
-  keyDigest String
-  requestHash String
-  operation String
-  status String @default("PROCESSING")
-  response Json?
+  id             String     @id @default(cuid())
+  apiKeyId       String
+  keyDigest      String
+  requestHash    String
+  operation      String
+  status         String     @default("PROCESSING")
+  response       Json?
   responseStatus Int?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  apiKey UserApiKey @relation(fields: [apiKeyId], references: [id], onDelete: Cascade)
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+  apiKey         UserApiKey @relation(fields: [apiKeyId], references: [id], onDelete: Cascade)
+
   @@unique([apiKeyId, keyDigest])
   @@index([createdAt])
 }
 
 model ApiRateWindow {
-  apiKeyId String
-  bucket String
+  apiKeyId    String
+  bucket      String
   windowStart DateTime
-  count Int @default(1)
-  apiKey UserApiKey @relation(fields: [apiKeyId], references: [id], onDelete: Cascade)
+  count       Int        @default(1)
+  apiKey      UserApiKey @relation(fields: [apiKeyId], references: [id], onDelete: Cascade)
+
   @@id([apiKeyId, bucket, windowStart])
   @@index([windowStart])
 }
 
 model ApiRequestLog {
-  id String @id @default(cuid())
-  apiKeyId String
-  tenantId String
-  userId String
-  endpoint String
-  method String
-  status Int
+  id         String     @id @default(cuid())
+  apiKeyId   String
+  tenantId   String
+  userId     String
+  endpoint   String
+  method     String
+  status     Int
   durationMs Int
-  requestId String
-  createdAt DateTime @default(now())
-  apiKey UserApiKey @relation(fields: [apiKeyId], references: [id], onDelete: Cascade)
+  requestId  String
+  createdAt  DateTime   @default(now())
+  apiKey     UserApiKey @relation(fields: [apiKeyId], references: [id], onDelete: Cascade)
+
   @@index([tenantId, createdAt])
   @@index([apiKeyId, createdAt])
 }
@@ -4234,17 +4247,17 @@ model LegalAcceptanceTechnicalEvidence {
 
 // Operational refund debt: no money leaves until a SaleRefund is recorded.
 model SaleRefundObligation {
-  id                String @id @default(cuid())
-  tenantId          String
-  saleId            String @unique
-  collectedAmount   Decimal @db.Decimal(14, 2)
-  liabilityAccountId String?
-  recognitionJournalEntryId String? @unique
-  refundedAmount    Decimal @default(0) @db.Decimal(14, 2)
-  createdByUserId    String
-  createdAt         DateTime @default(now())
-  sale              LightweightSale @relation(fields: [saleId, tenantId], references: [id, tenantId], onDelete: Restrict)
-  refunds           SaleRefund[]
+  id                        String          @id @default(cuid())
+  tenantId                  String
+  saleId                    String          @unique
+  collectedAmount           Decimal         @db.Decimal(14, 2)
+  liabilityAccountId        String?
+  recognitionJournalEntryId String?         @unique
+  refundedAmount            Decimal         @default(0) @db.Decimal(14, 2)
+  createdByUserId           String
+  createdAt                 DateTime        @default(now())
+  sale                      LightweightSale @relation(fields: [saleId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  refunds                   SaleRefund[]
 
   @@unique([id, tenantId, saleId])
   @@unique([saleId, tenantId])
@@ -4253,29 +4266,29 @@ model SaleRefundObligation {
 }
 
 model SaleRefund {
-  id                 String @id @default(cuid())
+  id                 String               @id @default(cuid())
   tenantId           String
   obligationId       String
   saleId             String
   salePaymentId      String
   originalMovementId String?
   originalSessionId  String?
-  movementId         String @unique
-  journalEntryId     String @unique
-  amount             Decimal @db.Decimal(14, 2)
+  movementId         String               @unique
+  journalEntryId     String               @unique
+  amount             Decimal              @db.Decimal(14, 2)
   method             String
   reference          String
   paidAt             DateTime
-  recordedAt         DateTime @default(now())
+  recordedAt         DateTime             @default(now())
   responsibleUserId  String
   evidence           String
   requestKey         String
   requestFingerprint String
   obligation         SaleRefundObligation @relation(fields: [obligationId, tenantId, saleId], references: [id, tenantId, saleId], onDelete: Restrict)
-  payment            LightweightPayment @relation(fields: [salePaymentId, saleId], references: [id, saleId], onDelete: Restrict)
-  originalSession    CashSession? @relation(fields: [originalSessionId, tenantId], references: [id, tenantId], onDelete: Restrict)
-  originalMovement   TreasuryMovement? @relation("RefundOriginalMovement", fields: [originalMovementId, tenantId], references: [id, tenantId], onDelete: Restrict)
-  movement           TreasuryMovement @relation("RefundMovement", fields: [movementId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  payment            LightweightPayment   @relation(fields: [salePaymentId, saleId], references: [id, saleId], onDelete: Restrict)
+  originalSession    CashSession?         @relation(fields: [originalSessionId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  originalMovement   TreasuryMovement?    @relation("RefundOriginalMovement", fields: [originalMovementId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  movement           TreasuryMovement     @relation("RefundMovement", fields: [movementId, tenantId], references: [id, tenantId], onDelete: Restrict)
 
   @@unique([movementId, tenantId])
   @@unique([tenantId, requestKey])
@@ -4327,22 +4340,22 @@ enum AdminSupportSessionStatus {
 }
 
 model AdminSupportSession {
-  id               String                     @id @default(cuid())
+  id               String                    @id @default(cuid())
   adminUserId      String
   adminEmail       String
   tenantId         String
   reason           String
   authorizationRef String?
   scope            String[]
-  status           AdminSupportSessionStatus  @default(ACTIVE)
+  status           AdminSupportSessionStatus @default(ACTIVE)
   expiresAt        DateTime
-  startedAt        DateTime                   @default(now())
+  startedAt        DateTime                  @default(now())
   endedAt          DateTime?
   revokedBy        String?
-  createdAt        DateTime                   @default(now())
-  updatedAt        DateTime                   @updatedAt
+  createdAt        DateTime                  @default(now())
+  updatedAt        DateTime                  @updatedAt
 
-  adminUser User @relation("SupportAdministrator", fields: [adminUserId], references: [id], onDelete: Restrict)
+  adminUser    User                     @relation("SupportAdministrator", fields: [adminUserId], references: [id], onDelete: Restrict)
   tenant       Tenant                   @relation(fields: [tenantId], references: [id])
   auditEntries AdminSupportAuditEntry[]
 
@@ -4353,16 +4366,16 @@ model AdminSupportSession {
 }
 
 model AdminSupportAuditEntry {
-  id          String   @id @default(cuid())
-  sessionId   String
-  adminEmail  String
-  tenantId    String
-  operation   String
-  entityType  String?
-  entityId    String?
-  details     Json?
-  result      String
-  createdAt   DateTime @default(now())
+  id         String   @id @default(cuid())
+  sessionId  String
+  adminEmail String
+  tenantId   String
+  operation  String
+  entityType String?
+  entityId   String?
+  details    Json?
+  result     String
+  createdAt  DateTime @default(now())
 
   session AdminSupportSession @relation(fields: [sessionId, tenantId], references: [id, tenantId], onDelete: Cascade)
   tenant  Tenant              @relation(fields: [tenantId], references: [id])
