@@ -121,6 +121,7 @@ async function GETHandler(request: Request) {
       headers: {
         "Content-Type": "application/pdf",
         "Content-Disposition": 'attachment; filename="clientes.pdf"',
+        "X-Export-Count": String(customers.length),
       },
     });
   }
@@ -135,6 +136,7 @@ async function GETHandler(request: Request) {
     header: h,
     key: h,
     width: h === "name" || h === "address" ? 34 : h === "tradeName" || h === "email" ? 28 : 18,
+    style: { numFmt: "@" },
   }));
 
   for (const c of customers) {
@@ -204,7 +206,7 @@ async function GETHandler(request: Request) {
 
   if (params.get("format") === "csv") {
     const rows = sheet.getRows(2, customers.length)?.map(row => (row.values as unknown[]).slice(1)) ?? [];
-    return new Response(new Uint8Array(csvBuffer(allHeaders, rows)), { headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": 'attachment; filename="customers.csv"' } });
+    return new Response(new Uint8Array(csvBuffer(allHeaders, rows)), { headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": 'attachment; filename="customers.csv"', "X-Export-Count": String(customers.length) } });
   }
   const buffer = await workbook.xlsx.writeBuffer();
   const today = new Date().toISOString().slice(0, 10);
@@ -213,6 +215,7 @@ async function GETHandler(request: Request) {
       "Content-Type":
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
       "Content-Disposition": `attachment; filename="facturom-clientes-${today}.xlsx"`,
+      "X-Export-Count": String(customers.length),
     },
   });
   } catch (error) { return importErrorResponse(error); }

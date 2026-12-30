@@ -1,29 +1,32 @@
 "use client";
 
 import Link from "next/link";
-import { ImportOptions } from "@/components/appsolux/people/import-options";
-import type { ImportMode } from "@/lib/core/import-export-contracts";
+import { IMPORT_MODES, type ImportMode } from "@/lib/core/import-export-contracts";
 import { useCallback, useRef, useState } from "react";
 import {
-  Download,
   Eye,
-  FileSpreadsheet,
-  FileText,
   Pencil,
-  Plus,
   Search,
-  Upload,
   X,
   Check,
   AlertTriangle,
   Ban,
   MinusCircle,
   FilterX,
+  Loader2,
 } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PaginationBar } from "@/components/appsolux/people/pagination-bar";
+import {
+  CreateClientGlyph,
+  ImportGlyph,
+  TemplateGlyph,
+  PdfGlyph,
+  ExcelGlyph,
+  CsvGlyph,
+} from "@/components/appsolux/customers/customer-icons";
 
 type Customer = {
   id: string;
@@ -151,6 +154,9 @@ export function CustomerAdmin({
   const [revalidating, setRevalidating] = useState(false);
   const [result, setResult] = useState<ImportResult | null>(null);
   const revalidateTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [exporting, setExporting] = useState<string | null>(null);
+  const [exportMsg, setExportMsg] = useState("");
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
 
   function navigate(updates: Record<string, string>) {
     const params = new URLSearchParams(searchParams.toString());
@@ -180,13 +186,41 @@ export function CustomerAdmin({
     router.refresh();
   }
 
-  async function previewFile(file: File) {
+  async function exportData(format: string) {
+    setExporting(format);
+    setExportMsg("");
+    try {
+      const res = await fetch(`/api/basic/customers/export?format=${format}&${exportQuery}`);
+      if (!res.ok) {
+        setExportMsg("Error al exportar.");
+        return;
+      }
+      const count = res.headers.get("X-Export-Count");
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      const disposition = res.headers.get("content-disposition");
+      a.download = disposition?.match(/filename="?(.+?)"?$/)?.[1] ?? `clientes.${format}`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      if (count) setExportMsg(`${count} cliente(s) exportado(s) en ${format.toUpperCase()}.`);
+    } catch {
+      setExportMsg("Error de conexión al exportar.");
+    } finally {
+      setExporting(null);
+    }
+  }
+
+  async function previewFile(file: File, mode?: ImportMode) {
     setMessage("");
     setResult(null);
     setAccepted(false);
     const form = new FormData();
     form.set("file", file);
-    form.set("importMode", importMode);
+    form.set("importMode", mode ?? importMode);
     const response = await fetch("/api/basic/customers/import/preview", {
       method: "POST",
       body: form,
@@ -197,13 +231,13 @@ export function CustomerAdmin({
     setPreview(data as ImportPreview);
   }
 
-  const revalidateRows = useCallback(async (rows: ImportPreviewRow[]) => {
+  const revalidateRows = useCallback(async (rows: ImportPreviewRow[], mode?: ImportMode) => {
     setRevalidating(true);
     try {
       const response = await fetch("/api/basic/customers/import/validate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ rows, importMode }),
+        body: JSON.stringify({ rows, importMode: mode ?? importMode }),
       });
       const data = await response.json();
       if (response.ok) setPreview(data as ImportPreview);
@@ -285,6 +319,14 @@ export function CustomerAdmin({
     setPreview({ rows: newRows, counts: newCounts });
   }
 
+  function handleImportModeChange(mode: ImportMode) {
+    setImportMode(mode);
+    setAccepted(false);
+    if (preview && selectedFile) {
+      previewFile(selectedFile, mode);
+    }
+  }
+
   const selectedReady =
     preview?.rows.filter((r) => r.selectedForImport && ["READY", "UPDATE_EXISTING"].includes(r.status))
       .length ?? 0;
@@ -316,6 +358,7 @@ export function CustomerAdmin({
       }
       setResult(data as ImportResult);
       setPreview(null);
+      setSelectedFile(null);
       router.refresh();
     } finally {
       setImporting(false);
@@ -332,63 +375,76 @@ export function CustomerAdmin({
 
   return (
     <div className="space-y-4">
-      <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold text-[#172033]">Clientes</h1>
-          <p className="mt-1 text-sm text-[#667085]">
-            Directorio comercial y tributario
-          </p>
-        </div>
-        <ImportOptions mode={importMode} setMode={mode => { setImportMode(mode); setPreview(null); }} overwrite={overwriteBlanks} setOverwrite={setOverwriteBlanks} />
-      <div className="flex flex-wrap gap-2">
-          <Button
-            asChild
-            className="bg-[#1E52F1] text-white hover:bg-[#1745CE]"
-          >
-            <Link href="/facturacion/customers/new">
-              <Plus />
-              Crear cliente
-            </Link>
-          </Button>
-          <Button variant="outline" onClick={() => fileRef.current?.click()}>
-            <Upload />
-            Importar
-          </Button>
-          <Button asChild variant="outline">
-            <a download href="/api/basic/customers/import/template">
-              <Download />
-              Formato
-            </a>
-          </Button>
-          <input
-            ref={fileRef}
-            className="hidden"
-            type="file"
-            accept=".csv,.xlsx"
-            onChange={(event) => {
-              if (event.target.files?.[0]) previewFile(event.target.files[0]);
-              event.target.value = "";
-            }}
-          />
-        </div>
-      </header>
-
-      <div className="flex flex-wrap gap-2">
-        <Button asChild variant="outline">
-          <a href={`/api/basic/customers/export?format=pdf&${exportQuery}`}>
-            <FileText />
-            PDF
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          asChild
+          className="h-12 gap-2 bg-[#1E52F1] px-4 text-white hover:bg-[#1745CE]"
+        >
+          <Link href="/facturacion/customers/new">
+            <CreateClientGlyph size={20} />
+            Crear cliente
+          </Link>
+        </Button>
+        <Button
+          variant="outline"
+          className="h-12 gap-2 px-4"
+          onClick={() => fileRef.current?.click()}
+        >
+          <ImportGlyph size={20} />
+          Importar
+        </Button>
+        <Button asChild variant="outline" className="h-12 gap-2 px-4">
+          <a download href="/api/basic/customers/import/template">
+            <TemplateGlyph size={20} />
+            Formato
           </a>
         </Button>
-        <Button asChild variant="outline">
-          <a href={`/api/basic/customers/export?format=xlsx&${exportQuery}`}>
-            <FileSpreadsheet />
-            Excel
-          </a>
+        <Button
+          variant="outline"
+          className="h-12 gap-2 px-4"
+          disabled={exporting === "pdf"}
+          onClick={() => exportData("pdf")}
+        >
+          {exporting === "pdf" ? <Loader2 className="size-5 animate-spin" /> : <PdfGlyph size={20} />}
+          PDF
         </Button>
+        <Button
+          variant="outline"
+          className="h-12 gap-2 px-4"
+          disabled={exporting === "xlsx"}
+          onClick={() => exportData("xlsx")}
+        >
+          {exporting === "xlsx" ? <Loader2 className="size-5 animate-spin" /> : <ExcelGlyph size={20} />}
+          Excel
+        </Button>
+        <Button
+          variant="outline"
+          className="h-12 gap-2 px-4"
+          disabled={exporting === "csv"}
+          onClick={() => exportData("csv")}
+        >
+          {exporting === "csv" ? <Loader2 className="size-5 animate-spin" /> : <CsvGlyph size={20} />}
+          CSV importable
+        </Button>
+        <input
+          ref={fileRef}
+          className="hidden"
+          type="file"
+          accept=".csv,.xlsx"
+          onChange={(event) => {
+            if (event.target.files?.[0]) {
+              setSelectedFile(event.target.files[0]);
+              previewFile(event.target.files[0]);
+            }
+            event.target.value = "";
+          }}
+        />
       </div>
 
-      <Button asChild variant="outline"><a download href={`/api/basic/customers/export?format=csv&${exportQuery}`}>CSV importable</a></Button>
+      {exportMsg && (
+        <p className="text-sm text-emerald-700">{exportMsg}</p>
+      )}
+
       <section className="grid gap-2 rounded-xl border border-[#E4E9F0] bg-white p-3 md:grid-cols-4 xl:grid-cols-7">
         <label className="relative md:col-span-2">
           <Search className="absolute left-3 top-2.5 size-4 text-[#667085]" />
@@ -491,17 +547,19 @@ export function CustomerAdmin({
                   "Vendedor",
                   "Registro",
                   "Estado",
-                  "Acciones",
                 ].map((label) => (
                   <th key={label} className="px-3 py-3 font-medium">
                     {label}
                   </th>
                 ))}
+                <th className="sticky right-0 z-10 bg-[#F6F8FB] px-3 py-3 font-medium shadow-[-4px_0_8px_-4px_rgba(0,0,0,0.08)]">
+                  Acciones
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E4E9F0]">
               {customers.map((customer, index) => (
-                <tr key={customer.id} className="hover:bg-[#F8FAFD]">
+                <tr key={customer.id} className="group hover:bg-[#F8FAFD]">
                   <td className="px-3 py-3">
                     {(page - 1) * perPage + index + 1}
                   </td>
@@ -547,7 +605,7 @@ export function CustomerAdmin({
                       {customer.isActive ? "Activo" : "Inactivo"}
                     </span>
                   </td>
-                  <td className="px-3">
+                  <td className="sticky right-0 z-10 bg-white px-3 shadow-[-4px_0_8px_-4px_rgba(0,0,0,0.08)] group-hover:bg-[#F8FAFD]">
                     <div className="flex gap-1">
                       <Button
                         asChild
@@ -617,9 +675,14 @@ export function CustomerAdmin({
           canConfirm={canConfirm}
           importing={importing}
           selectedReady={selectedReady}
+          importMode={importMode}
+          onModeChange={handleImportModeChange}
+          overwriteBlanks={overwriteBlanks}
+          onOverwriteChange={setOverwriteBlanks}
           onClose={() => {
             setPreview(null);
             setAccepted(false);
+            setSelectedFile(null);
           }}
           onUpdateField={updateRowField}
           onToggleRow={toggleRowSelection}
@@ -669,6 +732,10 @@ function ImportModal({
   canConfirm,
   importing,
   selectedReady,
+  importMode,
+  onModeChange,
+  overwriteBlanks,
+  onOverwriteChange,
   onClose,
   onUpdateField,
   onToggleRow,
@@ -682,6 +749,10 @@ function ImportModal({
   canConfirm: boolean;
   importing: boolean;
   selectedReady: number;
+  importMode: ImportMode;
+  onModeChange: (mode: ImportMode) => void;
+  overwriteBlanks: boolean;
+  onOverwriteChange: (v: boolean) => void;
   onClose: () => void;
   onUpdateField: (index: number, field: string, value: string) => void;
   onToggleRow: (index: number) => void;
@@ -697,6 +768,31 @@ function ImportModal({
             <X />
           </Button>
         </div>
+
+        <div className="mt-3 flex flex-wrap items-center gap-4 rounded-lg border border-[#E4E9F0] bg-[#F6F8FB] p-3 text-sm">
+          <label className="flex items-center gap-2">
+            Modalidad
+            <select
+              aria-label="Modalidad de importación"
+              className="rounded-md border bg-white px-2 py-1.5 text-sm"
+              value={importMode}
+              onChange={(e) => onModeChange(e.target.value as ImportMode)}
+            >
+              {IMPORT_MODES.map((item) => (
+                <option key={item.value} value={item.value}>{item.label}</option>
+              ))}
+            </select>
+          </label>
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={overwriteBlanks}
+              onChange={(e) => onOverwriteChange(e.target.checked)}
+            />
+            Autorizar vaciar campos de texto con celdas vacías
+          </label>
+        </div>
+
         <div className="mt-4 grid grid-cols-2 gap-2 text-center text-sm sm:grid-cols-4">
           <div className="rounded-lg bg-emerald-50 p-3 text-emerald-700">
             Listos para importar

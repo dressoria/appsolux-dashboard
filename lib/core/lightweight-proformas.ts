@@ -226,3 +226,44 @@ export async function listProformas(
     take: 500,
   });
 }
+
+function proformaWhere(tenantId: string, filters: { search?: string; from?: Date; to?: Date }) {
+  return {
+    tenantId,
+    ...(filters.from || filters.to
+      ? { issueDate: { gte: filters.from, lte: filters.to } }
+      : {}),
+    ...(filters.search
+      ? {
+          OR: [
+            { number: { contains: filters.search, mode: "insensitive" as const } },
+            { customer: { name: { contains: filters.search, mode: "insensitive" as const } } },
+            { customer: { identification: { contains: filters.search, mode: "insensitive" as const } } },
+          ],
+        }
+      : {}),
+  };
+}
+
+export async function listProformasPaginated(
+  tenantId: string,
+  filters: { search?: string; from?: Date; to?: Date },
+  page: number,
+  perPage: number,
+): Promise<{ items: Array<Prisma.LightweightProformaGetPayload<{ include: { customer: true } }>>; total: number }> {
+  const prisma = getPrismaClient();
+  const where = proformaWhere(tenantId, filters);
+  const safePP = Math.min(Math.max(perPage, 1), 100);
+  const safePage = Math.max(page, 1);
+  const [items, total] = await Promise.all([
+    prisma.lightweightProforma.findMany({
+      where,
+      include: { customer: true },
+      orderBy: { issueDate: "desc" },
+      skip: (safePage - 1) * safePP,
+      take: safePP,
+    }),
+    prisma.lightweightProforma.count({ where }),
+  ]);
+  return { items, total };
+}

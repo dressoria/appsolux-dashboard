@@ -6,7 +6,7 @@ import { getPrismaClient } from "@/lib/db/prisma";
 export default async function NewSalesOrderPage() {
   const { user, tenant } = await requireDashboardSession();
   const prisma = getPrismaClient();
-  const [customers, products, warehouses] = await Promise.all([
+  const [customers, products, warehouses, establishments] = await Promise.all([
     prisma.lightweightCustomer.findMany({
       where: { tenantId: tenant.id, isActive: true },
       orderBy: { name: "asc" },
@@ -20,6 +20,10 @@ export default async function NewSalesOrderPage() {
     prisma.inventoryWarehouse.findMany({
       where: { tenantId: tenant.id, active: true },
       orderBy: { name: "asc" },
+    }),
+    prisma.sriEstablishment.findMany({
+      where: { tenantId: tenant.id, isActive: true },
+      orderBy: { code: "asc" },
     }),
   ]);
   return (
@@ -47,6 +51,7 @@ export default async function NewSalesOrderPage() {
           taxCategory: p.taxCategory,
         }))}
         warehouses={warehouses.map((w) => ({ id: w.id, name: w.name }))}
+        establishments={establishments.map((e) => ({ id: e.id, code: e.code, name: e.name }))}
       />
     </DashboardShell>
   );

@@ -398,13 +398,7 @@ export default async function FacturacionPage() {
           shortcuts={shortcutsContent}
           summary={summaryContent}
           actions={
-            <>
-              <Link href={routes.facturacionPos} className={`${styles.actionLink} ${styles.primaryLink}`}>
-                <ShoppingCart className="size-4" aria-hidden="true" />
-                Nueva venta
-              </Link>
-              <HomeShortcutsEditor initialKeys={shortcutKeys} catalog={catalog} />
-            </>
+            <HomeShortcutsEditor initialKeys={shortcutKeys} catalog={catalog} />
           }
         />
       </div>
